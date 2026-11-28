@@ -8,6 +8,30 @@ import { openExternal } from "./links";
 import { CommandCard } from "./AgentM";
 import { AgentText } from "./AgentText";
 import { ACTIVITY_LABELS, failureSummary, roundPhases, taskTimeline } from "./runProgress";
+import { AlertTriangle, Check, Circle, Minus, Pause, X } from "lucide-react";
+import { CountUp } from "./CountUp";
+
+/** A step's state as an icon: a check when done, a spinning ring while it runs, a cross when it failed. */
+function PhaseIcon({ state }: { state: string }) {
+  const props = { size: 13, strokeWidth: 2.25, "aria-hidden": true } as const;
+  if (state === "done") return <Check {...props} />;
+  if (state === "failed") return <X {...props} />;
+  if (state === "active") return <span className="phase-spinner" aria-hidden />;
+  if (state === "waiting") return <Pause {...props} />;
+  if (state === "attention" || state === "interrupted") return <AlertTriangle {...props} />;
+  if (state === "skipped") return <Minus {...props} />;
+  return <Circle {...props} size={11} />;
+}
+
+/** How a goal ended, drawn in once: a green ring and check, or a red ring and cross. */
+function ResultMark({ passed }: { passed: boolean }) {
+  return (
+    <svg className={`result-mark ${passed ? "pass" : "fail"}`} viewBox="0 0 24 24" width={20} height={20} aria-label={passed ? "Passed" : "Failed"} role="img">
+      <circle cx="12" cy="12" r="10" pathLength={1} />
+      {passed ? <path d="M7.5 12.5l3 3 6-6.5" pathLength={1} /> : <path d="M9 9l6 6M15 9l-6 6" pathLength={1} />}
+    </svg>
+  );
+}
 
 const fmt = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -29,6 +53,24 @@ export function TokenCount({ tokens }: { tokens?: TokenUsage }) {
   );
 }
 
+/** A unified diff's lines, each with its kind for colour: a file header, a hunk, an added or removed line, or context. */
+export function diffLines(text: string): { kind: string; text: string }[] {
+  return text.split("\n").map((line) => ({
+    text: line,
+    kind: /^(diff --git|index |new file|deleted file|similarity|rename |old mode|new mode|\+\+\+ |--- )/.test(line)
+      ? "file"
+      : line.startsWith("@@")
+        ? "hunk"
+        : line.startsWith("+")
+          ? "add"
+          : line.startsWith("-")
+            ? "del"
+            : line.startsWith("\\")
+              ? "note"
+              : "ctx",
+  }));
+}
+
 export function DiffViewer({ diff }: { diff?: RoundDiff }) {
   if (!diff) return null;
   return (
@@ -38,8 +80,12 @@ export function DiffViewer({ diff }: { diff?: RoundDiff }) {
         <p className="muted">{diff.unavailable}</p>
       ) : diff.text ? (
         <>
-          <pre tabIndex={0} aria-label="Round diff">
-            {diff.text}
+          <pre className="diff-code" tabIndex={0} aria-label="Round diff">
+            {diffLines(diff.text).map((l, i) => (
+              <span key={i} className={l.kind}>
+                {l.text || " "}
+              </span>
+            ))}
           </pre>
           {diff.truncated && <p className="muted">Diff truncated at 100,000 characters.</p>}
         </>
@@ -380,6 +426,7 @@ export function RunPanel({
   return (
     <section className="card run-card">
       <div className="card-head">
+        {run.status !== "running" && !run.dryRun && <ResultMark passed={run.status === "passed"} />}
         <h3 className="run-title" title={run.goal}>
           {run.goal.slice(0, 80)}
         </h3>
@@ -388,7 +435,7 @@ export function RunPanel({
         </span>
         <span className="spacer" />
         <span className="cost" title="Cost of agent calls in this goal">
-          {money(run.cost)}
+          <CountUp value={run.cost} format={money} />
           {run.maxCost !== undefined ? ` / ${money(run.maxCost)}` : ""}
         </span>
         <TokenCount tokens={run.tokens} />
@@ -491,7 +538,12 @@ export function RunPanel({
           <ol className="phase-timeline" aria-label={`Round ${r.round} phases`}>
             {roundPhases(run, r).map((phase) => (
               <li key={phase.label} className={phase.state}>
-                <span>{phase.label}</span>
+                <span className="phase-name">
+                  <span className="phase-icon">
+                    <PhaseIcon state={phase.state} />
+                  </span>
+                  {phase.label}
+                </span>
                 <small>
                   {phase.state === "active"
                     ? "in progress"
@@ -510,8 +562,7 @@ export function RunPanel({
               <AgentText text={r.summary} />
               {r.architectCost !== undefined && (
                 <>
-                  <span className="cost"> (plan {money(r.architectCost)})</span>
-                  <TokenCount tokens={r.architectTokens} />
+                  <span className="cost"> (plan {money(r.architectCost)})</span> <TokenCount tokens={r.architectTokens} />
                 </>
               )}
             </div>

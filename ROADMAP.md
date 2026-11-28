@@ -113,13 +113,23 @@ Still open, moved on:
 - Watching a group's pull requests' CI and fixing it. (A branch and pull request per repo, group eval cases and waiting
   out a usage limit inside a group shipped in 0.6.4.)
 
-## 0.7: product and packaging
+## 0.7: product and packaging (released 0.7.0)
 
 - Run history and replay, per-task output, diff viewer, token counts, agent roster editor.
 - One backend instead of two in sync (shipped in 0.6.5: the desktop app runs the same server as browser mode).
+- Installers for Windows, macOS and Linux built in CI, with Node bundled and auto-update.
+- Remote access from a phone (0.6.5) and a Claude account per repo (0.6.7).
+
+Shipped in 0.7.0: a redesigned app (mission control, repo avatars, styled tooltips and toasts, icons and motion, new
+dialogs, a phone layout that matches the desktop), usage readings that survive a restart and refresh on demand, and the
+landing page showing all of it.
+
+## 0.8: more runtimes and platforms
+
 - More agent runtimes behind the same `run()` contract (Codex CLI, Gemini CLI, OpenCode), so roles can
   mix providers and the evals can compare them.
-- Installers for Windows, macOS and Linux built in CI, with Node bundled and auto-update.
+- Verified on macOS and Linux: the CLI, browser mode and the desktop build.
+- Pull requests opened on other hosts too (GitLab, Gitea, Codeberg, Bitbucket).
 
 ## Later ideas
 

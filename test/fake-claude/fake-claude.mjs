@@ -29,6 +29,9 @@
 //   FAKE_ACTIVITY=<agents>    stream tool requests for these agents; FAKE_ACTIVITY_WAIT holds each call open (ms)
 //   FAKE_NOWRITE=1           implementers claim COMPLETE but write nothing
 //   FAKE_REPORT=<text>      implementer report text before its status line
+//   FAKE_CONTENT_DIR=<dir>   implementers write each file's content from <dir>/<path> when it is there (demos and
+//                            screenshots: believable diffs); other files get the usual one-line marker
+//   FAKE_TOKENS=<in>,<out>   the token usage every call reports (default 10,5), for demos
 //   FAKE_NO_SESSION=1        a call with --resume fails like the real CLI when the session is gone
 //   FAKE_ASK=fe,be           those agents ask one question each when offered the question protocol
 //   FAKE_ASK_NO_SESSION=1    omit the session ID from the question reply
@@ -131,7 +134,9 @@ const log = (s) => env.FAKE_LOG && appendFileSync(env.FAKE_LOG, s + "\n");
 if (env.FAKE_ENV_LOG) appendFileSync(env.FAKE_ENV_LOG, `${agent ?? "-"} configdir=${env.CLAUDE_CONFIG_DIR || "-"}\n`);
 const cost = Number(env.FAKE_COST ?? 0.05);
 const cap = opt("--max-budget-usd");
-const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 2, cache_read_input_tokens: 3 };
+// FAKE_TOKENS=<input>,<output>: believable token counts per call (demos and screenshots).
+const [tokensIn, tokensOut] = (env.FAKE_TOKENS ?? "10,5").split(",").map(Number);
+const usage = { input_tokens: tokensIn, output_tokens: tokensOut, cache_creation_input_tokens: 2, cache_read_input_tokens: 3 };
 // Every call gets a new session id (a resumed call is forked, as with --fork-session).
 const session = `fake-${agent ?? "x"}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const reply = (result, extra = {}) =>
@@ -557,11 +562,14 @@ if (prompt.startsWith("You are the group coordinator.")) {
     for (const f of files) {
       mkdirSync(dirname(f), { recursive: true });
       // A package.json gets a real test script (the same every time), so its checks can be found and run.
+      const demo = env.FAKE_CONTENT_DIR ? `${env.FAKE_CONTENT_DIR}/${f.replace(/\\/g, "/").replace(/^\.\//, "")}` : "";
       writeFileSync(
         f,
-        f.endsWith("package.json")
-          ? JSON.stringify({ name: "x", scripts: { test: 'node -e "process.exit(0)"' } })
-          : `// ${agent} ${Date.now()} ${Math.random()}\n`,
+        demo && existsSync(demo)
+          ? readFileSync(demo, "utf8")
+          : f.endsWith("package.json")
+            ? JSON.stringify({ name: "x", scripts: { test: 'node -e "process.exit(0)"' } })
+            : `// ${agent} ${Date.now()} ${Math.random()}\n`,
       );
     }
   // FAKE_SECRET_ONCE=<agent>: that agent's first write puts an AWS-style key into its files (built here, so this

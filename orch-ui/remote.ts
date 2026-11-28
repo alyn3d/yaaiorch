@@ -52,6 +52,7 @@ export const PC_ONLY = new Set([
   "/api/token",
   "/api/add-repo",
   "/api/remove-repo",
+  "/api/reorder-repos",
   "/api/new-project",
   "/api/reveal",
   "/api/agents", // POST writes an agent file

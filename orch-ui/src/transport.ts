@@ -60,6 +60,8 @@ export interface Transport {
   /** Tauri: a folder picker for the parent folder; browser mode: null (type the path). */
   pickFolder(): Promise<string | null>;
   removeRepo(repo: string): Promise<void>;
+  /** The repo tabs in a new order (the same repos); the server remembers it. */
+  reorderRepos(repos: string[]): Promise<void>;
   /** Show the repo's folder in the system file manager. */
   revealRepo(repo: string): Promise<void>;
   setMaxParallel(n: number): Promise<void>;
@@ -71,6 +73,8 @@ export interface Transport {
   setKeepAwake(on: boolean): Promise<void>;
   /** Lift the usage-limit hold now ("Try now"): every account, or one (profile id, "" the default). */
   clearLimit(profile?: string): Promise<void>;
+  /** A fresh 5-hour and weekly reading for an account (profile id, "" the default): one tiny Haiku call. */
+  refreshUsage(profile: string): Promise<void>;
   /** Claude profiles (PC only): save the whole list; which profile a repo uses (null: the default account). */
   saveProfiles(list: Pick<Profile, "id" | "name" | "configDir" | "dailyBudget">[]): Promise<void>;
   setRepoProfile(repo: string, profile: string | null): Promise<void>;
@@ -296,12 +300,14 @@ const web: Transport = {
   },
   pickFolder: async () => null,
   removeRepo: (repo) => post("remove-repo", { repo }),
+  reorderRepos: (repos) => post("reorder-repos", { repos }),
   revealRepo: (repo) => post("reveal", { repo }),
   setMaxParallel: (n) => post("settings", { maxParallel: n }),
   setDailyBudget: (usd) => post("settings", { dailyBudget: usd }),
   setUsageCap: (cap) => post("settings", { usageCap: cap }),
   setKeepAwake: (on) => post("settings", { keepAwake: on }),
   clearLimit: (profile) => post("clear-limit", profile === undefined ? {} : { profile }),
+  refreshUsage: (profile) => post("usage-refresh", { profile }),
   saveProfiles: (list) => post("profiles", { profiles: list }),
   setRepoProfile: (repo, profile) => post("repo-profile", { repo, profile }),
   profileStatus: () => post("profile-status", {}),

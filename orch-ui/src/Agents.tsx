@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { AgentRoster, RosterEntry } from "./types";
 import { transport } from "./transport";
 import { baseName } from "./repoStatus";
+import { PickMenu } from "./PickMenu";
 
 const promptOf = (content: string) => content.replace(/^---\r?\n[\s\S]*?\r?\n---\s*(?:\r?\n|$)/, "").trimStart();
 const descriptionOf = (content: string, fallback: string) =>
@@ -126,19 +127,23 @@ export function AgentsPage({ repos, repo, onRepoChange }: { repos: string[]; rep
           <h2>Agent roster</h2>
           <p className="muted">Agents and skills available to this repo’s architect. Turn custom agents and skills off per repo.</p>
         </div>
-        <label>
-          Repo
-          <select aria-label="Repo for agent roster" value={repo} onChange={(e) => onRepoChange(e.target.value)}>
-            {repos.map((path) => (
-              <option key={path} value={path}>
-                {baseName(path)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button disabled={loading || saving} onClick={() => setRefresh((n) => n + 1)}>
-          Refresh
-        </button>
+        <div className="page-actions">
+          <div className="pick-field">
+            Repo
+            <PickMenu
+              label="Repo for agent roster"
+              value={repo}
+              title={repo}
+              // The parent folder tells apart repos that share a name.
+              options={repos.map((path) => ({ value: path, label: baseName(path), note: baseName(path.replace(/[\\/][^\\/]+[\\/]?$/, "")) }))}
+              align="right"
+              onPick={onRepoChange}
+            />
+          </div>
+          <button disabled={loading || saving} onClick={() => setRefresh((n) => n + 1)}>
+            Refresh
+          </button>
+        </div>
       </header>
 
       <p className="muted agent-scope">
@@ -239,27 +244,21 @@ export function AgentsPage({ repos, repo, onRepoChange }: { repos: string[]; rep
                     )}
                     {agent.source === "builtin" && (
                       <div className="agent-swap">
-                        <label>
+                        <div className="pick-field">
                           Use instead
-                          <select
-                            aria-label={`Agent to use instead of ${agent.name}`}
+                          <PickMenu
+                            label={`Agent to use instead of ${agent.name}`}
                             value={swap ?? ""}
                             disabled={saving}
-                            onChange={(event) => setSwap(event.target.value || undefined)}
-                          >
-                            <option value="">Built-in {agent.name}</option>
-                            {swap && !customAgents.some((item) => item.name === swap) && (
-                              <option value={swap} disabled>
-                                {swap} (missing)
-                              </option>
-                            )}
-                            {customAgents.map((item) => (
-                              <option key={item.name} value={item.name}>
-                                {item.name} — {sourceLabel(item.source)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            options={[
+                              { value: "", label: `Built-in ${agent.name}` },
+                              // A swap to an agent that is no longer there still shows, checked, so it can be undone.
+                              ...(swap && !customAgents.some((item) => item.name === swap) ? [{ value: swap, label: swap, note: "not found" }] : []),
+                              ...customAgents.map((item) => ({ value: item.name, label: item.name, note: sourceLabel(item.source) })),
+                            ]}
+                            onPick={(v) => setSwap(v || undefined)}
+                          />
+                        </div>
                         {swap && (
                           <button disabled={saving} onClick={() => setSwap()}>
                             Use built-in

@@ -103,6 +103,22 @@ export function roundPhases(run: RunView, round: RoundView): Phase[] {
   return phases;
 }
 
+/**
+ * How far the live round is, from 0 to 1 (null when nothing runs): the share of its steps that are settled, a step in
+ * progress or waiting counting half. Steps that do not run this round are left out.
+ */
+export function roundProgress(run: RunView): number | null {
+  const round = run.rounds.at(-1);
+  if (run.status !== "running" || !round) return null;
+  const phases = roundPhases(run, round).filter((p) => p.state !== "skipped");
+  if (!phases.length) return 0;
+  const score = phases.reduce(
+    (n, p) => n + (p.state === "done" || p.state === "failed" ? 1 : p.state === "active" || p.state === "waiting" || p.state === "attention" ? 0.5 : 0),
+    0,
+  );
+  return score / phases.length;
+}
+
 export function failureSummary(run: RunView): { round: number; issues: string[]; note?: string; previous: boolean } | null {
   if (run.status === "passed") return null;
   for (let i = run.rounds.length - 1; i >= 0; i--) {
@@ -128,4 +144,43 @@ export function failureSummary(run: RunView): { round: number; issues: string[];
     }
   }
   return null;
+}
+
+/** "4m 12s", "1h 03m". */
+export const elapsedText = (ms: number) => {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(t / 3600),
+    m = Math.floor((t % 3600) / 60),
+    sec = t % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : m ? `${m}m ${String(sec).padStart(2, "0")}s` : `${sec}s`;
+};
+
+/** What a live run is doing, in a few words: what waits for you first, else the round and its step. */
+export function runPhase(run: RunView, now: number): string {
+  if (run.approval) return "waiting for your plan approval";
+  if (run.questions?.some((q) => !q.answered)) return "an agent is asking you something";
+  if (run.commands?.some((c) => !c.decision)) return "a command waits for Agent M";
+  if (run.waitingUntil && run.waitingUntil > now)
+    return `${run.waitingReason === "usage_cap" ? "paused at your usage cap" : "waiting for the usage limit"} until ${new Date(run.waitingUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  const r = run.rounds.at(-1);
+  if (!r) return "starting";
+  const step =
+    r.architect === "running"
+      ? "planning"
+      : r.passed !== undefined
+        ? "finishing"
+        : r.visualStarted && !r.visual
+          ? "browser check"
+          : r.checksStarted && !r.checks
+            ? "running checks"
+            : r.checks
+              ? "QA"
+              : "building";
+  return `round ${r.round} of ${run.maxRounds} · ${step}`;
+}
+
+/** Something in this run waits for the user: a plan to approve, an agent's question, a command for Agent M. */
+export function needsYou(run: RunView | null | undefined): boolean {
+  if (!run || run.status !== "running") return false;
+  return !!run.approval || !!run.questions?.some((q) => !q.answered) || !!run.commands?.some((c) => !c.decision);
 }

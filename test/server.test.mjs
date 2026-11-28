@@ -373,6 +373,9 @@ const ev = (e) => console.log("@@ORCH@@ " + JSON.stringify({ t: 1, ...e }));
 if (args[0] === "run" && args.includes("limit")) ev({ type: "usage_limit", resetAt: Date.now() + 3600000 });
 if (args[0] === "run" && args.includes("spend")) ev({ type: "task_end", round: 1, id: 0, status: "COMPLETE", cost: 2 });
 if (args[0] === "chat" && !args.includes("--warm")) console.log(JSON.stringify({ answer: "hi", session: "s1", cost: 0.5 }));
+// A fresh reading: the work profile at 70 % / 30 %, the default account at 12 % (no weekly window).
+const soon = Date.now() + 3600000;
+if (args[0] === "usage") console.log(JSON.stringify(dir ? { fiveHour: { pct: 70, resetsAt: soon }, week: { pct: 30, resetsAt: soon }, cost: 0.25 } : { fiveHour: { pct: 12, resetsAt: soon }, cost: 0.25 }));
 if (args[0] === "account") {
   if (args.includes("--login") && dir) writeFileSync(join(dir, "in"), "1");
   const loggedIn = !dir || existsSync(join(dir, "in"));
@@ -460,6 +463,21 @@ if (args[0] === "account") {
     assert.equal((await post("run", { repo: a, goal: "x" })).status, 200);
     assert.equal(await runDir(a, 2), null, "back on the default account");
     await idle(a);
+  });
+
+  test("the repo tabs can be reordered: the same repos only, remembered in the settings", async () => {
+    const repos = async () => (await stateOf()).sessions.filter((s) => !s.state.group).map((s) => s.state.repo);
+    assert.deepEqual(await repos(), [a, b]);
+    for (const bad of [[a], [a, a], [a, join(home, "elsewhere")], "x"])
+      assert.equal((await post("reorder-repos", { repos: bad })).status, 400, JSON.stringify(bad));
+    assert.equal((await post("reorder-repos", { repos: [b, a] })).status, 200);
+    assert.deepEqual(await repos(), [b, a]);
+    assert.deepEqual(JSON.parse(readFileSync(join(home, ".yaaiorch", "ui.json"), "utf8")).repos, [b, a]);
+    assert.ok(
+      (await stateOf()).sessions.some((s) => s.state.group),
+      "groups stay listed",
+    );
+    assert.equal((await post("reorder-repos", { repos: [a, b] })).status, 200);
   });
 
   test("a group whose repos use different profiles is refused", async () => {
@@ -572,6 +590,25 @@ if (args[0] === "account") {
     assert.equal((await post("agent-m/warm", { profile: "work" })).status, 200);
     for (let i = 0; i < 50 && !chats().some((c) => c.args.includes("--warm") && c.dir); i++) await new Promise((r) => setTimeout(r, 100));
     assert.ok(chats().some((c) => c.args.includes("--warm") && c.chatDir === `${join(home, ".yaaiorch", "agent-m")}-work`));
+  });
+
+  test("refreshing usage reads that account's windows on its own login, and the call's cost counts there", async () => {
+    const spentOn = async (key) => (await stateOf()).global.accounts[key].budget.spent;
+    const before = await spentOn("work");
+    const r = await post("usage-refresh", { profile: "work" });
+    assert.equal(r.status, 200, r.text);
+    const call = called()
+      .filter((c) => c.args[0] === "usage")
+      .at(-1);
+    assert.equal(call.dir, join(home, ".yaaiorch", "profiles", "work", "claude"));
+    const g = (await stateOf()).global;
+    assert.equal(g.accounts.work.usage.fiveHour.pct, 70);
+    assert.equal(g.accounts.work.usage.week.pct, 30);
+    assert.equal(await spentOn("work"), before + 0.25);
+    assert.equal((await post("usage-refresh", { profile: "" })).status, 200);
+    assert.equal((await stateOf()).global.usage.fiveHour.pct, 12, "the default account");
+    assert.equal(JSON.parse(readFileSync(join(home, ".yaaiorch", "ui.json"), "utf8")).usage.work.fiveHour.pct, 70, "remembered");
+    assert.notEqual((await post("usage-refresh", { profile: "nope" })).status, 200);
   });
 
   test("a group's session carries its members' profiles, refreshed when one changes", async () => {
@@ -742,6 +779,17 @@ describe("desktop app mode (the app starts this server as its backend)", { timeo
   const APP = "http://tauri.localhost";
   before(async () => {
     dir = mkdtempSync(join(tmpdir(), "yaaiorch-app-"));
+    // Readings saved before a restart: an unexpired one comes back, an expired one and an unknown profile's do not.
+    const hour = 3_600_000;
+    writeFileSync(
+      join(dir, "repos.json"),
+      JSON.stringify({
+        usage: {
+          "": { fiveHour: { pct: 42, resetsAt: Date.now() + hour }, week: { pct: 9, resetsAt: Date.now() - hour } },
+          gone: { fiveHour: { pct: 1, resetsAt: Date.now() + hour } },
+        },
+      }),
+    );
     // Stands in for the app: the server exits once this process is gone.
     parent = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
     app = spawn(process.execPath, [TSX, "server.ts"], {
@@ -785,6 +833,14 @@ describe("desktop app mode (the app starts this server as its backend)", { timeo
     assert.ok(port > 0);
     assert.match(token, /^[0-9a-f]{64}$/);
     assert.equal((await request("/api/token", { headers: { origin: `http://localhost:${port}`, "sec-fetch-site": "same-origin" } })).status, 403);
+  });
+
+  test("the last usage readings come back at start until their window resets", async () => {
+    const r = await request("/api/state", { headers: { origin: APP, "x-orch-token": token } });
+    const g = JSON.parse(r.text).global;
+    assert.equal(g.usage.fiveHour.pct, 42);
+    assert.equal(g.usage.week, undefined, "an expired window is dropped");
+    assert.deepEqual(Object.keys(g.accounts), [""], "a profile that no longer exists is not brought back");
   });
 
   test("the app's origin may call it with the token (CORS), another origin may not", async () => {

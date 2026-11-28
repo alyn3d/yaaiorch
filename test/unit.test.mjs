@@ -527,6 +527,7 @@ describe("remote access: pairing and roles (orch-ui/remote.ts, tunnel.ts)", () =
       "/api/repo-profile",
       "/api/profile-status",
       "/api/profile-login",
+      "/api/reorder-repos",
     ])
       assert.match(no("control", "POST", p), /PC/, p);
     assert.match(no("control", "GET", "/api/token"), /PC/);
@@ -677,6 +678,28 @@ describe("claude-bin: start claude without a shell on Windows", () => {
     } finally {
       process.chdir(prev);
     }
+  });
+});
+
+describe("repo avatars (orch-ui/src/avatar.ts)", () => {
+  let a;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    a = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "avatar.ts")).href, import.meta.url);
+  });
+  test("a monogram from the name's first two words, else its first two letters", () => {
+    assert.equal(a.monogram("shop-api"), "SA");
+    assert.equal(a.monogram("myApp"), "MA");
+    assert.equal(a.monogram("client_web.v2"), "CW");
+    assert.equal(a.monogram("notes"), "NO");
+    assert.equal(a.monogram("x"), "X");
+    assert.equal(a.monogram("---"), "?");
+  });
+  test("the hue is stable per name, in range, and tells similar names apart", () => {
+    assert.equal(a.hueOf("shop-api"), a.hueOf("shop-api"));
+    assert.equal(a.hueOf("Shop-API"), a.hueOf("shop-api"), "case does not matter");
+    for (const n of ["a", "shop-api", "shop-web", "notes"]) assert.ok(a.hueOf(n) >= 0 && a.hueOf(n) < 360, n);
+    assert.notEqual(a.hueOf("shop-api"), a.hueOf("shop-web"));
   });
 });
 
@@ -895,11 +918,14 @@ describe("open in editor (orch-ui/src/editorLinks.ts)", () => {
 });
 
 describe("run view (orch-ui/src/reduce.ts)", () => {
-  let reduce, roundPhases, failureSummary, taskTimeline, overviewBoard;
+  let reduce, roundPhases, roundProgress, needsYou, failureSummary, taskTimeline, overviewBoard;
   before(async () => {
     const { tsImport } = await tsxApi(root);
     ({ reduce } = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "reduce.ts")).href, import.meta.url));
-    ({ roundPhases, failureSummary, taskTimeline } = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "runProgress.ts")).href, import.meta.url));
+    ({ roundPhases, roundProgress, needsYou, failureSummary, taskTimeline } = await tsImport(
+      pathToFileURL(join(root, "orch-ui", "src", "runProgress.ts")).href,
+      import.meta.url,
+    ));
     ({ overviewBoard } = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "overviewBoard.ts")).href, import.meta.url));
   });
   const fold = (events) => events.reduce((run, e, i) => reduce(run, { t: 1000 + i, ...e }), null);
@@ -970,6 +996,43 @@ describe("run view (orch-ui/src/reduce.ts)", () => {
       ],
     },
   ];
+
+  test("round progress: settled steps of the live round, an active one counting half; none once it ended", () => {
+    const planning = fold([
+      { type: "goal_start", goal: "g", maxRounds: 3, dryRun: false },
+      { type: "round_start", round: 1, power: "heavy" },
+    ]);
+    const p0 = roundProgress(planning);
+    assert.ok(p0 > 0 && p0 < 0.25, `planning: ${p0}`);
+    const building = fold([...start, { type: "task_start", round: 1, id: 0 }]);
+    const p1 = roundProgress(building);
+    assert.ok(p1 > p0 && p1 < 1, `building: ${p1}`);
+    const checking = fold([
+      ...start,
+      { type: "task_start", round: 1, id: 0 },
+      { type: "task_end", round: 1, id: 0, status: "COMPLETE" },
+      { type: "checks_start", round: 1 },
+    ]);
+    assert.ok(roundProgress(checking) > p1, "further along once the build is done and checks run");
+    assert.equal(roundProgress(fold([...start, { type: "goal_end", passed: true }])), null, "nothing runs");
+  });
+
+  test("needs you: a plan to approve, an open question or an undecided command, while it runs", () => {
+    assert.equal(needsYou(fold([...start, { type: "task_start", round: 1, id: 0 }])), false);
+    assert.equal(needsYou(fold([...start, { type: "question_wait", id: "q", round: 1, taskId: 0, agent: "be", question: "?", options: [] }])), true);
+    assert.equal(needsYou(fold([...start, { type: "command_wait", id: "c", agent: "be", round: 1, tool: "Bash", command: "npm i" }])), true);
+    assert.equal(
+      needsYou(
+        fold([
+          ...start,
+          { type: "command_wait", id: "c", agent: "be", round: 1, tool: "Bash", command: "npm i" },
+          { type: "command_decided", id: "c", decision: "allow" },
+        ]),
+      ),
+      false,
+    );
+    assert.equal(needsYou(null), false);
+  });
 
   test("overview board groups active work, user questions, review and completed queue goals", () => {
     const makeSession = (repo, events, running = true, queue = []) => ({

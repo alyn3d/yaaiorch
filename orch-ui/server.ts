@@ -273,6 +273,8 @@ function saveSettings() {
             profiles: Object.fromEntries([...accounts].filter(([k, a]) => k && a.spent > 0).map(([k, a]) => [k, a.spent])),
           },
           usageCap,
+          // The latest window readings per account, so the bars have numbers at the next start (until the window resets).
+          usage: Object.fromEntries([...accounts].filter(([, a]) => a.usage.fiveHour || a.usage.week).map(([k, a]) => [k, a.usage])),
           keepAwake,
           profiles,
           repoProfiles: Object.fromEntries(repoProfiles),
@@ -400,7 +402,9 @@ function onEvent(s: Session, wrapped: OrchEvent) {
     // The windows belong to the account, so the latest reading from any of its repos holds for all of them.
     const next: Partial<Record<Window, Reading>> = {};
     for (const w of ["fiveHour", "week"] as Window[]) if (ev[w] && typeof ev[w]!.pct === "number") next[w] = ev[w];
+    const changed = (Object.keys(next) as Window[]).some((w) => next[w]!.pct !== a.usage[w]?.pct || next[w]!.resetsAt !== a.usage[w]?.resetsAt);
     a.usage = { ...a.usage, ...next };
+    if (changed) saveSettings();
     sendGlobal();
   }
   if (COST_EVENTS.has(ev.type) && typeof ev.cost === "number") addSpent(ev.cost, key);
@@ -901,6 +905,46 @@ const askAgentM = (question: string, session: string | undefined, profile: strin
     child.stdin?.end(input);
   });
 
+/**
+ * A fresh usage reading for one account (`orch usage`: one tiny Haiku call on that account's login). The readings
+ * replace the account's, its cost counts toward the account's budget. One at a time per account.
+ */
+const refreshing = new Map<string, Promise<AccountState["usage"]>>();
+const refreshUsage = (profile: string | null) => {
+  const key = profile ?? "";
+  let p = refreshing.get(key);
+  if (p) return p;
+  p = new Promise<AccountState["usage"]>((ok, fail) => {
+    execFile(
+      process.execPath,
+      [...ORCH_CMD, "usage"],
+      { cwd: homedir(), env: agentMEnv(profile), encoding: "utf8", windowsHide: true, timeout: 90_000 },
+      (err, out, stderr) => {
+        if (err) return fail(new Error(stderr.trim().split(/\r?\n/).pop() || err.message));
+        let r: Partial<Record<Window, Reading>> & { cost?: number };
+        try {
+          r = JSON.parse(out.trim().split(/\r?\n/).pop() ?? "");
+        } catch {
+          return fail(new Error("no usage reading came back"));
+        }
+        if (typeof r.cost === "number") addSpent(r.cost, key);
+        const next: AccountState["usage"] = {};
+        for (const w of ["fiveHour", "week"] as Window[])
+          if (typeof r[w]?.pct === "number" && typeof r[w]?.resetsAt === "number") next[w] = { pct: r[w]!.pct, resetsAt: r[w]!.resetsAt };
+        if (!next.fiveHour && !next.week) return fail(new Error("this account reports no usage windows (an API key login has none)"));
+        const a = account(key);
+        a.usage = { ...a.usage, ...next };
+        saveSettings();
+        sendGlobal();
+        startNext();
+        ok(a.usage);
+      },
+    );
+  }).finally(() => refreshing.delete(key));
+  refreshing.set(key, p);
+  return p;
+};
+
 /** Agent M: gather the machine status in the background (`orch chat --warm`), one at a time per account, so the first question is quick. */
 const warming = new Set<string>();
 const warmAgentM = (profile: string | null) => {
@@ -1044,6 +1088,7 @@ const stored = readJson<{
   dailyBudget?: number | null;
   spent?: { day: string; usd?: number; profiles?: Record<string, unknown> };
   usageCap?: Partial<Record<Window, number | null>>;
+  usage?: Record<string, unknown>;
   keepAwake?: boolean;
   profiles?: unknown;
   repoProfiles?: Record<string, unknown>;
@@ -1062,6 +1107,15 @@ if (stored.spent?.day === today()) {
   if (typeof stored.spent.usd === "number" && stored.spent.usd > 0) account("").spent = stored.spent.usd;
   for (const [id, usd] of Object.entries(stored.spent.profiles ?? {}))
     if (typeof usd === "number" && usd > 0 && profiles.some((p) => p.id === id)) account(id).spent = usd;
+}
+// Last readings from before the restart: within a window usage only grows, so an unexpired one is still a fair floor.
+for (const [id, u] of Object.entries(stored.usage ?? {})) {
+  if (id && !profiles.some((p) => p.id === id)) continue;
+  for (const w of ["fiveHour", "week"] as Window[]) {
+    const r = (u as Partial<Record<Window, Reading>> | null)?.[w];
+    if (r && typeof r.pct === "number" && typeof r.resetsAt === "number" && r.resetsAt > Date.now())
+      account(id).usage[w] = { pct: r.pct, resetsAt: r.resetsAt };
+  }
 }
 for (const w of ["fiveHour", "week"] as Window[]) {
   const c = stored.usageCap?.[w];
@@ -1350,6 +1404,20 @@ http
           sendInit();
           return json(200, { ok: true, repo: s.repo });
         }
+        if (url.pathname === "/api/reorder-repos") {
+          // The sidebar's repo tabs in a new order: exactly the open repos, each once. Groups keep their place after them.
+          const keys = Array.isArray(b.repos) ? b.repos.map((r: unknown) => (typeof r === "string" ? keyOf(r) : "")) : [];
+          const open = [...sessions.values()].filter((s) => !s.group).map((s) => keyOf(s.repo));
+          if (keys.length !== open.length || new Set(keys).size !== keys.length || !keys.every((k: string) => open.includes(k)))
+            return json(400, { error: "repos must be the open repos, each once" });
+          const groupsLast = [...sessions].filter(([, s]) => s.group);
+          const reordered = keys.map((k: string) => [k, sessions.get(k)!] as const);
+          sessions.clear();
+          for (const [k, s] of [...reordered, ...groupsLast]) sessions.set(k, s);
+          saveSettings();
+          sendInit();
+          return json(200, { ok: true });
+        }
         if (url.pathname === "/api/new-project") {
           // A new folder (parent + a plain name), opened as a repo tab, then `orch new` runs there like any run.
           const name = typeof b.name === "string" ? b.name.trim() : "";
@@ -1466,6 +1534,9 @@ http
           await syncGroups();
           return json(200, { ok: true });
         }
+        if (url.pathname === "/api/usage-refresh") {
+          return json(200, { usage: await refreshUsage(profileParam(b.profile)) });
+        }
         if (url.pathname === "/api/clear-limit") {
           // "Try now": lift the usage-limit hold early, and forget readings over a cap; a run that hits
           // the limit (or reads usage over a cap) again sets it again. `profile`: only that account ("" the default);
@@ -1476,6 +1547,7 @@ http
               a.usageLimit = null;
               a.usage = {};
             }
+          saveSettings();
           sendGlobal();
           startNext();
           return json(200, { ok: true });

@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, FolderOpen, Layers, MonitorSmartphone, Play, Server } from "lucide-react";
+import { DialogShell, Field } from "./Dialog";
+import { PickMenu } from "./PickMenu";
+import { POWER_OPTIONS } from "./Settings";
 import type { GroupConfig, GroupRole, GroupView as Group, Power } from "./types";
 import { transport, type GroupForm } from "./transport";
 import { baseName, groupWaits, usd } from "./repoStatus";
@@ -9,7 +13,6 @@ import type { Session } from "./useOrch";
 import { AgentText } from "./AgentText";
 import { openExternal } from "./links";
 
-const POWERS: Power[] = ["max", "heavy", "balanced", "economy"];
 const ROLES: GroupRole[] = ["backend", "frontend"];
 const GROUP_NAME = /^[a-z0-9-]+$/;
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -264,14 +267,10 @@ export function GroupView({
           rows={3}
         />
         <div className="composer-bar">
-          <label>
+          <div className="pick-field">
             Power
-            <select value={opts.power} onChange={(e) => setOpts({ ...opts, power: e.target.value as Power })}>
-              {POWERS.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-          </label>
+            <PickMenu label="Power" value={opts.power} options={POWER_OPTIONS} onPick={(v) => setOpts({ ...opts, power: v as Power })} />
+          </div>
           <label title="Rounds per repo run">
             Rounds
             <input type="number" min={1} max={20} value={opts.maxRounds} onChange={(e) => setOpts({ ...opts, maxRounds: Number(e.target.value) })} />
@@ -280,21 +279,34 @@ export function GroupView({
             Max $
             <input type="number" min={0} step={0.5} placeholder="none" value={opts.maxCost} onChange={(e) => setOpts({ ...opts, maxCost: e.target.value })} />
           </label>
-          <label title="On a Claude usage limit: wait for the reset and carry on, or park both repos' work and stop">
+          <div className="pick-field" title="On a Claude usage limit: wait for the reset and carry on, or park both repos' work and stop">
             On limit
-            <select value={opts.onLimit} onChange={(e) => setOpts({ ...opts, onLimit: e.target.value as GroupOpts["onLimit"] })}>
-              <option value="wait">wait</option>
-              <option value="stop">stop</option>
-            </select>
-          </label>
-          <label title="Where the work lands: commits on each repo's current branch, a group branch per repo (the current branches never move), or those branches pushed with a pull request each, linked to the other">
+            <PickMenu
+              label="On limit"
+              value={opts.onLimit}
+              options={[
+                { value: "wait", label: "wait", note: "resume after the reset" },
+                { value: "stop", label: "stop", note: "park both repos' work" },
+              ]}
+              onPick={(v) => setOpts({ ...opts, onLimit: v as GroupOpts["onLimit"] })}
+            />
+          </div>
+          <div
+            className="pick-field"
+            title="Where the work lands: commits on each repo's current branch, a group branch per repo (the current branches never move), or those branches pushed with a pull request each, linked to the other"
+          >
             Lands as
-            <select value={opts.land} onChange={(e) => setOpts({ ...opts, land: e.target.value as GroupOpts["land"] })}>
-              <option value="commit">commits</option>
-              <option value="branch">branches</option>
-              <option value="pr">pull requests</option>
-            </select>
-          </label>
+            <PickMenu
+              label="Lands as"
+              value={opts.land}
+              options={[
+                { value: "commit", label: "commits", note: "on each repo's current branch" },
+                { value: "branch", label: "branches", note: "a group branch per repo" },
+                { value: "pr", label: "pull requests", note: "pushed, one per repo, linked" },
+              ]}
+              onPick={(v) => setOpts({ ...opts, land: v as GroupOpts["land"] })}
+            />
+          </div>
           <label className="check" title="Show the coordinator's contract and goals before anything is built">
             <input type="checkbox" checked={opts.approvePlan} onChange={(e) => setOpts({ ...opts, approvePlan: e.target.checked })} /> Approve plan
           </label>
@@ -327,7 +339,7 @@ export function GroupView({
               if (ok) setGoal("");
             }}
           >
-            Run group goal
+            <Play size={13} strokeWidth={2.5} fill="currentColor" aria-hidden /> Run group goal
           </button>
         </div>
         {error && (
@@ -680,89 +692,111 @@ export function GroupDialog({
       setBusy(false);
     }
   };
-  const folder = (label: string, value: string, set: (v: string) => void, hint: string) => (
-    <div className="row">
-      <label className="grow">
-        {label}
-        <input list="group-repos" placeholder={hint} value={value} onChange={(e) => set(e.target.value)} />
-      </label>
+  const folder = (value: string, set: (v: string) => void, hint: string) => (
+    <span className="input-with-button">
+      <input list="group-repos" placeholder={hint} value={value} onChange={(e) => set(e.target.value)} spellCheck={false} />
       {transport.canPickRepo && (
         <button
+          type="button"
           onClick={async () => {
             const p = await transport.pickFolder();
             if (p) set(p);
           }}
         >
-          Browse…
+          <FolderOpen size={15} aria-hidden /> Browse
         </button>
       )}
-    </div>
+    </span>
   );
+  const serveError = !serveUrl.trim() && (serveCommand.trim() || baseUrl.trim()) ? "A start command or base URL needs the backend URL" : "";
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <section
-        className="card new-project modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="group-dialog-title"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onClose();
-        }}
-      >
-        <div className="card-head">
-          <h2 id="group-dialog-title">{initial ? `Edit group ${initial.name}` : "New repo group"}</h2>
+    <DialogShell
+      id="group-dialog"
+      icon={<Layers size={20} />}
+      title={initial ? `Edit group ${initial.name}` : "New repo group"}
+      subtitle="One goal across a backend and a frontend"
+      className="group-dialog"
+      onClose={onClose}
+      footer={
+        <>
+          {error ? <span className="dialog-error">{error}</span> : <span className="dialog-note">{ready ? "Ready" : "A name and both repos are needed"}</span>}
           <span className="spacer" />
-          <button onClick={onClose}>Close</button>
-        </div>
-        <p className="muted">
-          One goal across a backend and a frontend repo: a coordinator writes the API contract, both repos build against it in parallel, then the frontend is
-          checked in a browser against the running backend.
-        </p>
-        <datalist id="group-repos">
-          {repos.map((r) => (
-            <option key={r} value={r} />
-          ))}
-        </datalist>
-        <label>
-          Name
-          <input autoFocus={!initial} disabled={!!initial} placeholder="shop" value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        {name && !nameOk && <p className="error">Name: lowercase letters, digits and dashes.</p>}
-        {folder("Backend repo", backend, setBackend, "Absolute path, e.g. D:\\work\\shop-api")}
-        {folder("Frontend repo", frontend, setFrontend, "Absolute path, e.g. D:\\work\\shop-web")}
-        <div className="row">
-          <label className="grow" title="Where the backend answers once started (localhost only). Empty: no integration check.">
-            Backend URL
-            <input placeholder="http://localhost:3000/health" value={serveUrl} onChange={(e) => setServeUrl(e.target.value)} />
-          </label>
-          <label className="grow" title="How the group starts the backend for the integration check. Empty: a backend already running at the URL is used.">
-            Start command
-            <input placeholder="npm run dev" value={serveCommand} onChange={(e) => setServeCommand(e.target.value)} />
-          </label>
-          <label title="The backend's base URL for the frontend, when it differs from the origin of the backend URL">
-            Base URL
-            <input placeholder="optional" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-          </label>
-        </div>
-        {!serveUrl.trim() && (serveCommand.trim() || baseUrl.trim()) && <p className="error">A start command or base URL needs the backend URL.</p>}
-        <label title="Environment for the frontend's runs, one NAME=VALUE per line. {backend} becomes the backend's base URL.">
-          Frontend env
-          <textarea rows={3} spellCheck={false} placeholder="VITE_API_URL={backend}" value={envText} onChange={(e) => setEnvText(e.target.value)} />
-        </label>
-        {env.bad && <p className="error">Not NAME=VALUE (NAME in capitals, digits and _): {env.bad}</p>}
-        <div className="row">
-          <span className="spacer" />
+          <button onClick={onClose}>Cancel</button>
           <button className="primary" disabled={busy || !ready} onClick={save}>
-            {initial ? "Save group" : "Create group"}
+            <Layers size={15} aria-hidden /> {initial ? "Save group" : "Create group"}
           </button>
+        </>
+      }
+    >
+      <p className="dialog-intro">
+        A coordinator writes the API contract, both repos build against it in parallel, then the frontend is checked in a browser against the running backend.
+      </p>
+      <datalist id="group-repos">
+        {repos.map((r) => (
+          <option key={r} value={r} />
+        ))}
+      </datalist>
+      <Field
+        label="Name"
+        hint={initial ? "A group's name cannot change" : "Lowercase letters, digits and dashes"}
+        error={!!name && !nameOk && "Lowercase letters, digits and dashes only"}
+      >
+        <input autoFocus={!initial} disabled={!!initial} placeholder="shop" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
+      </Field>
+
+      <div className="group-pair">
+        <section className="role-card is-backend">
+          <header>
+            <Server size={16} aria-hidden /> Backend
+          </header>
+          <Field label="Repo folder">{folder(backend, setBackend, "e.g. D:\\work\\shop-api")}</Field>
+          <Field
+            label="URL once started"
+            hint="Localhost only. Empty: no integration check."
+            title="Where the backend answers once started (localhost only). Empty: no integration check."
+            error={serveError}
+          >
+            <input placeholder="http://localhost:3000/health" value={serveUrl} onChange={(e) => setServeUrl(e.target.value)} spellCheck={false} />
+          </Field>
+          <div className="field-row">
+            <Field label="Start command" grow hint="Empty: use one already running" title="How the group starts the backend for the integration check.">
+              <input placeholder="npm run dev" value={serveCommand} onChange={(e) => setServeCommand(e.target.value)} spellCheck={false} />
+            </Field>
+            <Field
+              label="Base URL"
+              grow
+              hint="If not the URL's origin"
+              title="The backend's base URL for the frontend, when it differs from the origin of the backend URL"
+            >
+              <input placeholder="optional" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} spellCheck={false} />
+            </Field>
+          </div>
+        </section>
+
+        <div className="pair-link" aria-hidden>
+          <ArrowLeftRight size={16} />
+          <span>API contract</span>
         </div>
-        {error && <p className="error">{error}</p>}
-      </section>
-    </div>
+
+        <section className="role-card is-frontend">
+          <header>
+            <MonitorSmartphone size={16} aria-hidden /> Frontend
+          </header>
+          <Field label="Repo folder">{folder(frontend, setFrontend, "e.g. D:\\work\\shop-web")}</Field>
+          <Field
+            label="Environment"
+            hint={
+              <>
+                One <code>NAME=VALUE</code> per line; <code>{"{backend}"}</code> becomes the backend's URL
+              </>
+            }
+            error={env.bad && `Not NAME=VALUE (capitals, digits and _): ${env.bad}`}
+            title="Environment for the frontend's runs."
+          >
+            <textarea rows={4} spellCheck={false} placeholder="VITE_API_URL={backend}" value={envText} onChange={(e) => setEnvText(e.target.value)} />
+          </Field>
+        </section>
+      </div>
+    </DialogShell>
   );
 }

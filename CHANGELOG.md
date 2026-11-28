@@ -5,9 +5,36 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
+### Fixed
+
+- A round's plan cost and its token count no longer run together ("(plan $0.05)15 in").
+- The Agents page's agent cards no longer overlap when their text wraps (a narrow window or a phone).
+- A refresh button beside the 5-hour and weekly usage bars gets a fresh reading for the open repo's account: one tiny Haiku call (a fraction of a cent, counted in the day's spending). On the command line: `orch usage`.
+- The 5-hour and weekly usage no longer start blank: the last readings are remembered and shown at the next start until their window resets (a reading only comes with an agent call, so before this the bars stayed empty until the first run).
+- Dragging a repo in the desktop app's sidebar now works (the window's own file-drop handling swallowed the drag).
+
 ### Added
 
+- **Mission control**: every repo and group at once, full screen (with a full-screen button), readable from across the room. A tile per repo, running ones first, with a progress ring, what it does now, time and cost; a tile that waits for you breathes amber. Click a tile to go there, Esc to leave. It sits under Overview in the sidebar.
+- **Repo avatars**: each repo gets a coloured monogram from its name ("SA" for shop-api), the same everywhere and on every start, in the sidebar (with the status dot on its corner), the repo's header and the Overview. Groups get a round one.
+- **Styled tooltips and toasts.** Every hint in the app shows in a styled panel after a short pause (a first line becomes its heading) instead of the browser's plain tooltip. Errors and confirmations ("Goal added to the queue", "Path copied", a repo's account switched) slide in from the corner and leave on their own; errors stay longer and can be closed. Errors no longer push the page down.
 - The landing page counts visits with GoatCounter (open source, no cookies, no personal data, so no consent banner), plus clicks on downloads (named by the file, so by OS, kind and version), the releases page, the guide and the GitHub repo. The script is a self-hosted copy of GoatCounter's (`docs/assets/goatcounter-count.js`), so DNS and ad blockers that list its host do not stop the count; visitors who block it anyway are simply not counted.
+- The landing page shows the redesigned app. Every screenshot is retaken (the header shows a live run), the "Inside a run" carousel grows from four to ten views (mission control, the work board, plan approval, a finished goal, a round's diff, Agent M, run settings, New project, repo groups and accounts), and a new **Mission control** section has its own place on the scroll ruler. The phone shot shows a run with Stop pinned to the top.
+
+### Changed
+
+- **New project** and the **repo group** form are redesigned: a header with an icon, labels above their fields with a hint below, short sections (Where, What to build, How to run it), and a footer with Cancel and the main action, over a softly blurred backdrop; on phones they slide up from the bottom. New project shows the folder it will create, folds Setup and Remote into More options, and makes Start building a switch. The group form shows the backend and the frontend as two cards, each with its own settings, joined by the API contract.
+- A tidier repo page. While a repo runs or waits, a status bar under its header shows what it is doing (the round and its step, or what waits for you), for how long and at what cost, with **Stop** (and **Stop after this goal** for a queue) right there instead of at the bottom. **Big brief** is a tab in the goal box instead of a card of its own; **Live output** starts folded and opens itself when a run ends with an error, and follows new lines only while you are at the bottom; GitHub issue import folds away in the Queue until used. **Learn repo** and **Share to CLAUDE.md** move into a ⋯ menu. The goal you are typing is kept per repo across reloads, **Ctrl+Enter** runs it (or queues it while the repo is busy), and clicking the path copies it.
+- Run settings are switches in four groups (Speed, Extra reviews, You decide, Git), each with a one-line description, instead of a row of checkboxes.
+- A more polished look. The sidebar's pages (Overview, Agents, Agent M, Remote, Accounts) and its Open repo / New project / New group actions have proper icons (Lucide, ISC) instead of text symbols, sit left-aligned without boxes, and the current page gets a soft highlight. Cards lift off the page with a faint shadow instead of a hard outline, panels inside them (the run settings groups, Models) are darker insets, the status bar floats, and dividers are quieter; inputs keep a visible edge. The UI font, Inter, is bundled (OFL-1.1), so it looks the same on every system and needs no network; costs, timers and counts use even-width figures.
+- The sidebar footer is two lines: what runs (and a coffee cup while the computer is kept awake), with a settings button for **Parallel runs**, **Notify** and **Keep computer awake** and an About button, then the usage and spend meter. Subtle motion throughout: pages fade up when you switch to them, menus and popovers open with a short drop, unfolded sections ease in, and the run's status bar and banners slide in. All of it is off when the system asks for reduced motion.
+- Icons and motion that carry meaning. Buttons carry icons (Run now, Add to queue, Stop, Process queue, Loop, Learn, Share), and so do the Queue, Last run, Run history and Live output titles. Each step of a round (Plan, Build, Checks, QA) shows its state as an icon, with a spinning ring for the one in progress. A thin line along the run's status bar fills as the round moves on. When a goal ends, a green check (or red cross) draws itself beside it, and the repo's dot in the sidebar pulses once if you were watching. Costs roll up instead of jumping, buttons give a little when pressed, queue goals and board cards lift on hover, and the Goal / Big brief underline slides between tabs.
+- The sidebar: drag a repo to reorder the list (or Alt+↑/↓), and the order is remembered. Closing a repo asks first, and its close button has a proper hover. The footer always shows this account's 5-hour and weekly usage as bars (a tick at your pause cap, amber when near, red at it), the Limits popup closes when you click elsewhere, and the desktop app checks for updates at start and shows **Update available** above the status line.
+- Tidier controls. Checkboxes beside fields (Plan only, Approve plan, Fast path) are chips of the same height, tinted when on. Number fields lose their spinner arrows. The Big brief box looks like the Goal box. Tabs get a rounded hover. Warnings and errors have an icon and a soft tint, with the doctor's findings in neat rows. Round diffs read like code: added lines green, removed lines red, hunks and file headers marked.
+- On phones, and so in remote access, the run's status bar stays at the top while you scroll, so Stop is always in reach. The round's steps fit one row of icons, the drawer has finger-sized rows, and the long folder path is hidden. Tapping a switch no longer leaves a grey square or a stuck hover box behind it, and switches and check marks are drawn so that Safari on iPhone and iPad shows them too. The Agents page fits a phone: the agent list scrolls in a strip above the selected agent instead of two squeezed columns.
+- The dropdowns look like the Open in and Claude account menus: **Power** (with the models each tier uses) in a repo, a group and New project, the usage-limit choice, a group's **On limit** and **Lands as**, the Agents page's **Repo** (with each repo's parent folder, so same-named repos are told apart) and **Use instead**, the **Web app** for browser checks (an app at the repo's root shows as Repo root), and each role's model under **Models** (Tier default with the model it resolves to, haiku, sonnet, opus, or **Custom model ID…**, which opens a text box for a full ID).
 
 ## [0.6.7] - 2026-11-28
 
@@ -563,7 +590,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.6.7...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/alyn3d/yaaiorch/compare/v0.6.7...v0.7.0
 [0.6.7]: https://github.com/alyn3d/yaaiorch/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/alyn3d/yaaiorch/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/alyn3d/yaaiorch/compare/v0.6.4...v0.6.5

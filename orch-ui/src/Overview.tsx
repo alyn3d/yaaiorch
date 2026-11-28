@@ -5,6 +5,7 @@ import type { Session } from "./useOrch";
 import { baseName, repoStatus, usd } from "./repoStatus";
 import { briefProgress } from "./progress";
 import { BOARD_LANES, overviewBoard } from "./overviewBoard";
+import { RepoAvatar } from "./RepoAvatar";
 
 const elapsed = (ms: number) => {
   const m = Math.max(0, Math.round(ms / 60_000));
@@ -79,8 +80,8 @@ export function Overview({
                 return (
                   <tr key={repo}>
                     <td>
-                      <button className="link" onClick={() => onOpen(repo)} title={repo}>
-                        <span className={`status ${st.tone}`} aria-hidden /> {baseName(repo)}
+                      <button className="link repo-link" onClick={() => onOpen(repo)} title={repo}>
+                        <RepoAvatar name={baseName(repo)} size={20} status={st.tone} /> {baseName(repo)}
                       </button>
                     </td>
                     <td className="muted">

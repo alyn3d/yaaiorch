@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PickMenu, type PickOption } from "./PickMenu";
 import type { Power } from "./types";
 import { DEFAULT_PLUGINS, PluginsPanel, type PluginSettings } from "./Plugins";
 import { BrowserSetup } from "./BrowserSetup";
@@ -18,6 +19,17 @@ const TIER_MODELS: Record<Power, Record<Role, string>> = {
   balanced: { architect: "sonnet", impl: "sonnet", heavy: "opus", qa: "opus", dev: "opus" },
   economy: { architect: "sonnet", impl: "haiku", heavy: "sonnet", qa: "sonnet", dev: "sonnet" },
 };
+
+/** The power tiers as PickMenu options, best first, each with the models it uses. */
+export const POWER_OPTIONS: PickOption[] = (["max", "heavy", "balanced", "economy"] as Power[]).map((p) => {
+  const t = TIER_MODELS[p];
+  return { value: p, label: p, note: p === "max" ? "opus everywhere" : `plans ${t.architect} · builds ${t.impl} · QA ${t.qa}` };
+});
+/** What a run does at the usage limit. */
+export const LIMIT_OPTIONS: PickOption[] = [
+  { value: "wait", label: "Wait and continue", note: "resumes after the reset" },
+  { value: "stop", label: "Stop", note: "the goal stays pending" },
+];
 
 const ROLE_LABELS: Record<Role, string> = {
   architect: "Architect (plans)",
@@ -155,6 +167,104 @@ export function useRepoSettings(repo: string) {
   return [saved.settings, update, saved.error] as const;
 }
 
+const ALIASES = ["haiku", "sonnet", "opus"];
+
+/**
+ * One role's model: the tier's (empty), an alias, or a full model ID typed in under "Custom model ID…". A custom ID
+ * keeps its text box open; emptying it goes back to the tier.
+ */
+function ModelPick({
+  label,
+  tierModel,
+  power,
+  value,
+  onChange,
+}: {
+  label: string;
+  tierModel: string;
+  power: Power;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const v = value.trim();
+  const isCustom = !!v && !ALIASES.includes(v);
+  const [editing, setEditing] = useState(isCustom);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+  const custom = editing || isCustom;
+  return (
+    <div className="model-field">
+      <span className="model-label">{label}</span>
+      <PickMenu
+        label={`${label} model`}
+        value={custom ? "*custom" : v}
+        options={[
+          { value: "", label: "Tier default", note: `${tierModel} · ${power}` },
+          ...ALIASES.map((a) => ({ value: a, label: a })),
+          ...(custom ? [{ value: "*custom", label: "Custom model ID" }] : []),
+        ]}
+        actions={custom ? [] : [{ label: "Custom model ID…", onClick: () => setEditing(true) }]}
+        display={
+          custom ? (
+            <span className="mono">{v || "custom ID"}</span>
+          ) : v ? (
+            v
+          ) : (
+            <>
+              {tierModel} <span className="muted">· tier</span>
+            </>
+          )
+        }
+        onPick={(next) => {
+          if (next === "*custom") return setEditing(true);
+          setEditing(false);
+          onChange(next);
+        }}
+      />
+      {custom && (
+        <input
+          ref={input}
+          className="mono"
+          aria-label={`${label}: model ID`}
+          placeholder="e.g. claude-opus-5-5"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => !value.trim() && setEditing(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** One run setting: a switch, its name and a one-line hint (the full explanation is the tooltip). */
+function Option({
+  name,
+  hint,
+  title,
+  checked,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  hint: string;
+  title: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className={`option${disabled ? " is-disabled" : ""}`} title={title}>
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="option-text">
+        <span className="option-name">{name}</span>
+        <span className="option-hint">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
 export function SettingsPanel({
   repo,
   power,
@@ -173,106 +283,122 @@ export function SettingsPanel({
   const { error } = modelSpec(settings);
   return (
     <>
-      <div className="row">
-        <label title="What to do when the Claude subscription's usage limit is reached">
-          When the usage limit is hit
-          <select value={settings.onLimit} onChange={(e) => onChange({ ...settings, onLimit: e.target.value as RunSettings["onLimit"] })}>
-            <option value="wait">Wait and continue</option>
-            <option value="stop">Stop</option>
-          </select>
-        </label>
-        <label
-          className="check"
-          title="Round 1: one agent does the whole goal, judged by the repo's checks; the full loop runs only if that fails. On by default (as good as the full loop in the evals, at about half the cost); Approve plans and the plan critic still get the full loop."
-        >
-          <input type="checkbox" checked={settings.fast} onChange={(e) => onChange({ ...settings, fast: e.target.checked })} /> Fast path
-        </label>
-        <label
-          className="check"
-          title="A read-only critic agent reviews each plan before anything is built; a rejected plan goes back to the architect once. One extra call per round (QA's model)."
-        >
-          <input type="checkbox" checked={settings.critic} onChange={(e) => onChange({ ...settings, critic: e.target.checked })} /> Plan critic
-        </label>
-        <label
-          className="check"
-          title="The critic also reviews each round's change against the goal, next to QA; a rejection fails the round. One extra call per round (QA's model), skipped when the checks already failed."
-        >
-          <input type="checkbox" checked={settings.diffCritic} onChange={(e) => onChange({ ...settings, diffCritic: e.target.checked })} /> Diff critic
-        </label>
-        <label
-          className="check"
-          title="A read-only reviewer checks each round's change for bugs and security problems; a rejection fails the round. One extra call per reviewer per round (QA's model)."
-        >
-          <input type="checkbox" checked={settings.review} onChange={(e) => onChange({ ...settings, review: e.target.checked })} /> Review lens
-        </label>
-        <label
-          className="check"
-          title="After planning, the run waits for you: build the plan, edit it, or send it back to the architect with a reason. Nothing is built until you answer."
-        >
-          <input type="checkbox" checked={settings.approvePlan} onChange={(e) => onChange({ ...settings, approvePlan: e.target.checked })} /> Approve plans
-        </label>
-        <label className="check" title="Allow agents to pause and ask you to make a decision. Runs can wait indefinitely for your answer.">
-          <input type="checkbox" checked={settings.ask} onChange={(e) => onChange({ ...settings, ask: e.target.checked })} /> Agent questions
-        </label>
-        <label
-          className="check"
-          title="Implementers may run shell commands (install a dependency, a generator, a test). Agent M asks you to allow or deny each one; unanswered after 10 minutes it is denied."
-        >
-          <input type="checkbox" checked={settings.commands} onChange={(e) => onChange({ ...settings, commands: e.target.checked })} /> Commands via Agent M
-        </label>
-        <label
-          className="check"
-          title="Each goal runs on its own branch (orch/<id>-<slug>) and orch switches back afterwards, so your branch never changes; the goal's work waits on its branch for you."
-        >
-          <input
-            type="checkbox"
+      <div className="pick-field limit-choice" title="What to do when the Claude subscription's usage limit is reached">
+        When the usage limit is hit
+        <PickMenu
+          label="When the usage limit is hit"
+          value={settings.onLimit}
+          options={LIMIT_OPTIONS}
+          onPick={(v) => onChange({ ...settings, onLimit: v as RunSettings["onLimit"] })}
+        />
+      </div>
+      <div className="option-groups">
+        <fieldset className="option-group">
+          <legend>Speed</legend>
+          <Option
+            name="Fast path"
+            hint="One strong agent tries first; the full loop only if the checks fail."
+            title="Round 1: one agent does the whole goal, judged by the repo's checks; the full loop runs only if that fails. On by default (as good as the full loop in the evals, at about half the cost); Approve plans and the plan critic still get the full loop."
+            checked={settings.fast}
+            onChange={(v) => onChange({ ...settings, fast: v })}
+          />
+          <Option
+            name="Isolate build tasks"
+            hint="Each parallel task builds in its own git worktree."
+            title="Each parallel build task runs in its own Git worktree. Orch applies its changes back after the task finishes. Requires a clean Git repo."
+            checked={settings.worktrees}
+            onChange={(v) => onChange({ ...settings, worktrees: v })}
+          />
+        </fieldset>
+        <fieldset className="option-group">
+          <legend>Extra reviews</legend>
+          <Option
+            name="Plan critic"
+            hint="A critic reviews each plan before anything is built."
+            title="A read-only critic agent reviews each plan before anything is built; a rejected plan goes back to the architect once. One extra call per round (QA's model)."
+            checked={settings.critic}
+            onChange={(v) => onChange({ ...settings, critic: v })}
+          />
+          <Option
+            name="Diff critic"
+            hint="The critic checks each round's change against the goal."
+            title="The critic also reviews each round's change against the goal, next to QA; a rejection fails the round. One extra call per round (QA's model), skipped when the checks already failed."
+            checked={settings.diffCritic}
+            onChange={(v) => onChange({ ...settings, diffCritic: v })}
+          />
+          <Option
+            name="Review lens"
+            hint="A reviewer checks each change for bugs and security problems."
+            title="A read-only reviewer checks each round's change for bugs and security problems; a rejection fails the round. One extra call per reviewer per round (QA's model)."
+            checked={settings.review}
+            onChange={(v) => onChange({ ...settings, review: v })}
+          />
+          {settings.review && (
+            <label className="option-field" title="Your own reviewer agents (from .claude/agents), comma-separated. Empty: the built-in reviewer.">
+              Reviewers
+              <input
+                placeholder="built-in"
+                value={settings.reviewers}
+                onChange={(e) => onChange({ ...settings, reviewers: e.target.value.replace(/\s+/g, "") })}
+              />
+            </label>
+          )}
+        </fieldset>
+        <fieldset className="option-group">
+          <legend>You decide</legend>
+          <Option
+            name="Approve plans"
+            hint="Nothing is built until you approve the plan."
+            title="After planning, the run waits for you: build the plan, edit it, or send it back to the architect with a reason. Nothing is built until you answer."
+            checked={settings.approvePlan}
+            onChange={(v) => onChange({ ...settings, approvePlan: v })}
+          />
+          <Option
+            name="Agent questions"
+            hint="Agents may pause to ask you for a decision."
+            title="Allow agents to pause and ask you to make a decision. Runs can wait indefinitely for your answer."
+            checked={settings.ask}
+            onChange={(v) => onChange({ ...settings, ask: v })}
+          />
+          <Option
+            name="Commands via Agent M"
+            hint="Agents may run shell commands that you allow."
+            title="Implementers may run shell commands (install a dependency, a generator, a test). Agent M asks you to allow or deny each one; unanswered after 10 minutes it is denied."
+            checked={settings.commands}
+            onChange={(v) => onChange({ ...settings, commands: v })}
+          />
+        </fieldset>
+        <fieldset className="option-group">
+          <legend>Git</legend>
+          <Option
+            name="Branch per goal"
+            hint={settings.pr ? "On, because pull requests need a branch." : "Each goal works on its own branch; yours never moves."}
+            title="Each goal runs on its own branch (orch/<id>-<slug>) and orch switches back afterwards, so your branch never changes; the goal's work waits on its branch for you."
             checked={settings.branch || settings.pr}
             disabled={settings.pr}
-            onChange={(e) => onChange({ ...settings, branch: e.target.checked })}
-          />{" "}
-          Branch per goal
-        </label>
-        <label
-          className="check"
-          title="Each parallel build task runs in its own Git worktree. Orch applies its changes back after the task finishes. Requires a clean Git repo."
-        >
-          <input type="checkbox" checked={settings.worktrees} onChange={(e) => onChange({ ...settings, worktrees: e.target.checked })} /> Isolate build tasks
-        </label>
-        <label
-          className="check"
-          title="When a goal passes, push its branch to origin (any git host) and open a pull request against your branch. On GitHub orch opens it with gh (GitHub CLI, logged in); on GitLab, Bitbucket, Codeberg and others you get a link to open it in one click. Needs Branch per goal."
-        >
-          <input type="checkbox" checked={settings.pr} onChange={(e) => onChange({ ...settings, pr: e.target.checked })} /> Open pull request
-        </label>
-        {settings.review && (
-          <label title="Your own reviewer agents (from .claude/agents), comma-separated. Empty: the built-in reviewer.">
-            Reviewers
-            <input
-              placeholder="built-in"
-              value={settings.reviewers}
-              onChange={(e) => onChange({ ...settings, reviewers: e.target.value.replace(/\s+/g, "") })}
-            />
-          </label>
-        )}
+            onChange={(v) => onChange({ ...settings, branch: v })}
+          />
+          <Option
+            name="Open pull request"
+            hint="Push a passed goal and open a pull request."
+            title="When a goal passes, push its branch to origin (any git host) and open a pull request against your branch. On GitHub orch opens it with gh (GitHub CLI, logged in); on GitLab, Bitbucket, Codeberg and others you get a link to open it in one click. Needs Branch per goal."
+            checked={settings.pr}
+            onChange={(v) => onChange({ ...settings, pr: v })}
+          />
+        </fieldset>
       </div>
       <details className="models">
         <summary>Models {custom ? <span className="badge warn">{custom} custom</span> : <span className="muted">(from the {power} tier)</span>}</summary>
-        <datalist id="model-aliases">
-          <option value="haiku" />
-          <option value="sonnet" />
-          <option value="opus" />
-        </datalist>
         <div className="model-grid">
           {ROLES.map((role) => (
-            <label key={role}>
-              {ROLE_LABELS[role]}
-              <input
-                list="model-aliases"
-                placeholder={tier[role]}
-                value={settings.models[role]}
-                onChange={(e) => onChange({ ...settings, models: { ...settings.models, [role]: e.target.value } })}
-              />
-            </label>
+            <ModelPick
+              key={role}
+              label={ROLE_LABELS[role]}
+              tierModel={tier[role]}
+              power={power}
+              value={settings.models[role]}
+              onChange={(v) => onChange({ ...settings, models: { ...settings.models, [role]: v } })}
+            />
           ))}
           <label className="wide">
             Per agent

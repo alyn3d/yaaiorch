@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState } from "react";
+import { History } from "lucide-react";
 import { reduce } from "./reduce";
 import { RunPanel } from "./RunView";
 import { transport } from "./transport";
@@ -70,7 +71,10 @@ export function RunHistory({
 
   return (
     <details className="card disclosure run-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Run history</summary>
+      <summary>
+        <History size={15} strokeWidth={2} className="summary-icon" aria-hidden />
+        Run history
+      </summary>
       <div className="history-body">
         <div className="row">
           <p className="muted">Recorded goal attempts for this repo, newest first.</p>

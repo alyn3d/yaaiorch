@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useState } from "react";
-import type { Global, UsageWindow } from "./types";
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import type { AccountLimits, Global, UsageWindow } from "./types";
 import { usd } from "./repoStatus";
 
 export const WINDOWS: { key: UsageWindow; short: string; label: string }[] = [
@@ -63,41 +64,36 @@ function LimitField({
   );
 }
 
-/**
- * Header: the subscription's 5-hour and weekly usage (from the latest agent call in any repo) and
- * today's spend, with a Limits panel for the daily budget and the usage caps.
- */
-export function Limits({
-  g,
-  now,
-  onBudget,
-  onCap,
-}: {
-  g: Global;
-  now: number;
-  onBudget: (v: number | null) => void;
-  onCap: (w: UsageWindow, v: number | null) => void;
-}) {
+/** Sidebar footer: today's spend, with a Limits panel for the daily budget and the usage caps (the usage is in UsageBars). */
+export function Limits({ g, onBudget, onCap }: { g: Global; onBudget: (v: number | null) => void; onCap: (w: UsageWindow, v: number | null) => void }) {
   const overBudget = g.budget.limit !== null && g.budget.spent >= g.budget.limit;
+  // A popover: a click outside it or Escape closes it.
+  const box = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      if (box.current) box.current.open = false;
+    };
+    const away = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) close();
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      close();
+      box.current?.querySelector("summary")?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
   return (
-    <details className="limits">
-      <summary title="Usage and spending limits for all repos together">
-        {WINDOWS.map((w) => {
-          const u = g.usage[w.key];
-          const cap = g.usageCap[w.key];
-          if (!u || u.resetsAt <= now) return null;
-          const tone = cap !== null && u.pct >= cap ? "over" : u.pct >= 90 ? "near" : "";
-          return (
-            <span
-              key={w.key}
-              className={`meter ${tone}`}
-              title={`Claude ${w.label} usage ${u.pct}%, resets ${clock(u.resetsAt)}${cap !== null ? `; cap ${cap}%` : ""}`}
-            >
-              {w.short} {Math.round(u.pct)}%{cap !== null ? <span className="muted">/{cap}</span> : null}
-            </span>
-          );
-        })}
-        <span className={`meter ${overBudget ? "over" : ""}`} title="Spent today by all repos (local day)">
+    <details className="limits" ref={box} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary title="Today's spend, the daily budget and the usage caps">
+        <span className={`meter ${overBudget ? "over" : ""}`} title="Spent today (local day)">
           {usd(g.budget.spent)}
           {g.budget.limit !== null ? <span className="muted">/{usd(g.budget.limit)}</span> : null}
         </span>
@@ -130,5 +126,75 @@ export function Limits({
         </p>
       </div>
     </details>
+  );
+}
+
+/**
+ * The subscription's 5-hour and weekly usage as two bars, always in view: the latest reading from the account's agent
+ * calls, a tick at the user's pause cap, amber near the cap (or 75 %), red at it (or 90 %). `account` names it when
+ * there are profiles.
+ */
+export function UsageBars({
+  usage,
+  caps,
+  now,
+  account,
+  onRefresh,
+}: {
+  usage: AccountLimits["usage"];
+  caps: Global["usageCap"];
+  now: number;
+  account?: string;
+  /** Ask for a fresh reading (a tiny agent call); the new numbers arrive with the next global state. */
+  onRefresh?: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const bars = (
+    <div className="usage-bars" aria-label={`Claude usage${account ? ` (${account})` : ""}`}>
+      {WINDOWS.map((w) => {
+        const u = usage[w.key];
+        const live = !!u && u.resetsAt > now;
+        const pct = live ? Math.max(0, Math.min(100, u!.pct)) : 0;
+        const cap = caps[w.key];
+        const tone = !live ? "" : (cap !== null && pct >= cap) || pct >= 90 ? "over" : (cap !== null && pct >= cap - 10) || pct >= 75 ? "near" : "";
+        const title = live
+          ? `Claude ${w.label} usage${account ? ` on ${account}` : ""}: ${Math.round(pct)}%, resets ${clock(u!.resetsAt)}${cap !== null ? `. Runs pause at ${cap}%.` : ""}`
+          : `No ${w.label} reading yet${account ? ` on ${account}` : ""}: it shows after the next agent call${onRefresh ? ", or press refresh" : ""} (Claude subscriptions only).`;
+        return (
+          <div key={w.key} className={`usage-bar ${tone}`} title={title}>
+            <span className="usage-name">{w.short}</span>
+            <span className="usage-track">
+              <span className="usage-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+              {cap !== null && <span className="usage-cap" style={{ left: `${cap}%` }} />}
+            </span>
+            <span className="usage-pct">{live ? `${Math.round(pct)}%` : "—"}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+  if (!onRefresh) return bars;
+  return (
+    <div className="usage-row">
+      {bars}
+      <button
+        className="ghost icon-button usage-refresh"
+        aria-label="Refresh usage"
+        title={`Refresh usage${account ? ` on ${account}` : ""}
+Asks Claude (Haiku) for one word to get a fresh reading: a fraction of a cent.`}
+        disabled={busy}
+        aria-busy={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await onRefresh();
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <RefreshCw size={13} aria-hidden className={busy ? "is-spinning" : undefined} />
+      </button>
+    </div>
   );
 }

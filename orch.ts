@@ -116,6 +116,7 @@ const USAGE = `YAAIORCH (Yet Another AI Orchestrator) CLI. Run from the target r
   orch answer ID        answer an agent's question with text from stdin
   orch decide ID allow|deny|always|prefix   answer a shell command an agent wants to run (--commands)
   orch allow [--json] [--remove RULE]   list the repo's always-allowed commands (config allow), or remove one
+  orch usage            a fresh 5-hour and weekly usage reading (one tiny Haiku call): {"fiveHour"?, "week"?, "cost"}
   orch chat             ask Agent M (Haiku, read-only) about your setup and repos: {"question", "session"?, "repos"?, "running"?}
                         as JSON on stdin; prints {"answer", "session", "cost"}. --warm: only gather the machine status
                         (cached 10 minutes) so the next question is quick
@@ -2182,6 +2183,50 @@ async function chat(warm = false): Promise<void> {
       cost: round4(typeof r.total_cost_usd === "number" ? r.total_cost_usd : 0),
     }),
   );
+}
+
+/**
+ * `orch usage`: a fresh reading of the subscription's 5-hour and weekly usage. The CLI only reports it alongside a
+ * reply, so this asks Haiku for one word (no tools, no MCP servers) and prints {fiveHour?, week?, cost}. An API-key
+ * login reports no windows: then neither is set.
+ */
+async function usageNow(): Promise<void> {
+  const dir = chatDir();
+  mkdirSync(dir, { recursive: true });
+  const args = [
+    "-p",
+    "--model",
+    CHAT_MODEL,
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default",
+    "--disallowedTools",
+    "Bash,PowerShell,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Read,Grep,Glob,Task",
+    "--strict-mcp-config",
+    "--max-budget-usd",
+    "0.05",
+  ];
+  const out = await new Promise<string>((resolveOut, rejectOut) => {
+    const p = spawnClaude(args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+    let text = "";
+    let err = "";
+    const timer = setTimeout(() => killTree(p), 60_000);
+    p.stdout?.setEncoding("utf8").on("data", (d: string) => (text += d));
+    p.stderr?.setEncoding("utf8").on("data", (d: string) => (err += d));
+    p.on("error", (e) => (clearTimeout(timer), rejectOut(e)));
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      if (!text.trim() && code !== 0) return rejectOut(new Error(clip(oneLine(err) || `claude exited ${code}`, 300)));
+      resolveOut(text);
+    });
+    p.stdin?.end("Reply with the single word OK.");
+  });
+  const r = parseCliOutput(out);
+  // A usage limit still comes with its readings (at 100 %): print them rather than fail.
+  if (!r && !usage.fiveHour && !usage.week) throw new Error(`no answer from claude: ${clip(oneLine(out), 200)}`);
+  console.log(JSON.stringify({ ...usage, cost: round4(typeof r?.total_cost_usd === "number" ? r.total_cost_usd : 0) }));
 }
 
 /** The CLI's answer to its permission prompt (--permission-prompt-tool). */
@@ -6725,6 +6770,8 @@ async function main() {
       return probeServer();
     case "chat":
       return chat(!!values.warm);
+    case "usage":
+      return usageNow();
     case "intake": {
       const sources = [
         ...(values.github ? parseIntake(`github:${values.github}`) : []),

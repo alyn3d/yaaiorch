@@ -86,11 +86,8 @@ export function BriefBox({
   };
 
   return (
-    <details className="brief-box" open={!!goals.length || undefined}>
-      <summary>
-        Big brief
-        <span className="summary-meta">split a whole spec into goals</span>
-      </summary>
+    // The Big brief tab of a repo's composer (RepoView).
+    <div className="brief-box">
       <p className="muted">
         Paste a whole brief or spec. The architect splits it into goals in build order; you edit the list, then queue it. Every goal's architect also reads the
         brief, and when the queue runs dry a coverage check queues what is still missing.
@@ -152,6 +149,6 @@ export function BriefBox({
           </div>
         </div>
       )}
-    </details>
+    </div>
   );
 }

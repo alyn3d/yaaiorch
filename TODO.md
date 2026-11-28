@@ -167,7 +167,7 @@ Each item should show its effect in the evals before it becomes the default.
 - [ ] Optional auto-merge once CI and a human review pass.
 - [x] **Pull requests on any git host** (0.6.1): the push is git, GitHub opens the PR with `gh`, other hosts get a
   link to open it; `orch new --remote URL`.
-- [ ] **Open pull requests on other hosts too** (0.7): `glab` for GitLab, `tea` for Gitea and Codeberg, Bitbucket's
+- [ ] **Open pull requests on other hosts too** (0.8): `glab` for GitLab, `tea` for Gitea and Codeberg, Bitbucket's
   REST API with an app password; then their CI checks and issues for the CI fixes and intake.
 - [ ] **Create the hosted repo** for a new project (`gh repo create`, GitLab and Gitea APIs), instead of asking for an
   empty one first.
@@ -213,7 +213,7 @@ Each item should show its effect in the evals before it becomes the default.
   page shows is still needed to measure their value ([results](docs/evals/2026-11-27.md)).
 - [ ] **Baseline**: capture the checkpoint's pages too, so observations that predate the goal are labelled as such.
 
-## 0.7: product and packaging
+## 0.7: product and packaging (0.7.0 released; runtimes and macOS/Linux moved to 0.8)
 
 - [x] **Run history**: append events to `.orchestrator/runs/<id>.jsonl`, list and replay past runs.
 - [x] **Per-task output** on the task cards (truncated report in `task_end`), and a diff viewer per round.
@@ -227,13 +227,17 @@ Each item should show its effect in the evals before it becomes the default.
 - [x] **Remote access from a phone** (0.6.5): a Cloudflare quick tunnel, pairing by QR code, view and control roles,
   long polling for devices, a phone layout.
 - [x] **Shared event types** between `orch.ts` and the UI (one discriminated union, `orch-events.ts`).
-- [ ] **More agent runtimes**: put Codex CLI, Gemini CLI and OpenCode behind the `run()` contract
-  (prompt in, `{text, cost}` out, permission mode mapped per runtime), choosable per role, and add
-  `--runtime` to the eval runner to compare them.
 - [x] **Packaging**: Node bundled as a sidecar (`fetch-node.mjs`, Tauri externalBin), auto-update (Tauri updater,
   minisign key), release builds for Windows, macOS (universal) and Linux from CI (`release.yml`). Installers stay
   unsigned on purpose (no paid certificates); the README explains the first-launch steps.
+
+## 0.8: more runtimes and platforms
+
+- [ ] **More agent runtimes**: put Codex CLI, Gemini CLI and OpenCode behind the `run()` contract
+  (prompt in, `{text, cost}` out, permission mode mapped per runtime), choosable per role, and add
+  `--runtime` to the eval runner to compare them.
 - [ ] **Verify on macOS and Linux** (CLI, browser mode, desktop build), including the desktop app started from
   Finder or a launcher finding `claude` (PATH from the login shell). **good first issue** if you have the machine.
   Linux so far: the whole test suite on Ubuntu (WSL, Node 22) with the fake claude; still open there: a real
   `claude` run, the desktop build, a launcher.
+

@@ -2,14 +2,39 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpCircle,
+  Bot,
+  Coffee,
+  FolderOpen,
+  FolderPlus,
+  GripVertical,
+  Info,
+  Layers,
+  LayoutDashboard,
+  Menu,
+  Radar,
+  Settings2,
+  Smartphone,
+  SquareLetterM,
+  UserRound,
+  X,
+} from "lucide-react";
+import { Popover } from "./Popover";
 import { notifyOn as notifyOnSaved, setNotifyOn } from "./notify";
 import { useOrch } from "./useOrch";
 import { RepoView } from "./RepoView";
-import { transport } from "./transport";
+import { isTauri, transport } from "./transport";
 import { Overview } from "./Overview";
 import { NewProjectDialog } from "./NewProject";
 import { baseName, repoStatus, usd } from "./repoStatus";
-import { Limits, clock, overCap } from "./Limits";
+import { Limits, UsageBars, clock, overCap } from "./Limits";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { Toaster, toast } from "./Toaster";
+import { TooltipLayer } from "./TooltipLayer";
+import { MissionControl } from "./MissionControl";
+import { RepoAvatar } from "./RepoAvatar";
+import { checkForUpdates } from "./updater";
 import { AgentsPage } from "./Agents";
 import { AgentMPanel, commandsOf, useAgentMChat } from "./AgentM";
 import { About } from "./About";
@@ -75,7 +100,60 @@ export function App() {
   /** Narrow screens (phones): the sidebar is a drawer behind the top bar's menu button. */
   const [navOpen, setNavOpen] = useState(false);
   const [newPath, setNewPath] = useState("");
-  const [error, setError] = useState("");
+  /** Mission control: the full-screen view of every repo. */
+  const [mission, setMission] = useState(false);
+
+  /** A repo the user asked to close, waiting for "Close it?". */
+  const [closing, setClosing] = useState("");
+  /** Dragging a repo in the sidebar: which one, and where it would land (before `over`, or after it with `after`). */
+  const [drag, setDrag] = useState<{ repo: string; over?: string; after?: boolean } | null>(null);
+  /** The repo list in a new order: the server saves it and sends it back in the next init. */
+  const moveRepo = (repo: string, to: string, after: boolean) => {
+    if (repo === to) return;
+    const rest = order.filter((r) => r !== repo);
+    const at = rest.indexOf(to) + (after ? 1 : 0);
+    const next = [...rest.slice(0, at), repo, ...rest.slice(at)];
+    if (next.join("\n") !== order.join("\n")) void guard(() => transport.reorderRepos(next));
+  };
+  /** Desktop: a newer release, found by a check a few seconds after start. */
+  const [update, setUpdate] = useState("");
+  useEffect(() => {
+    if (!isTauri || client.remote) return;
+    const t = setTimeout(() => {
+      checkForUpdates().then(
+        (info) => info.availableVersion && info.availableVersion !== info.currentVersion && setUpdate(info.availableVersion),
+        () => {
+          /* offline or no release feed: About still has Check for updates */
+        },
+      );
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [client.remote]);
+
+  /** A repo (or group) whose run just ended while you watched: its dot flashes green or red once. */
+  const lastTone = useRef<Record<string, string>>({});
+  const [flash, setFlash] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ended: Record<string, string> = {};
+    for (const key of [...order, ...groups]) {
+      const s = sessions[key];
+      if (!s) continue;
+      const tone = repoStatus(s, Date.now()).tone;
+      if (lastTone.current[key] === "running" && (tone === "done" || tone === "failed")) ended[key] = tone;
+      lastTone.current[key] = tone;
+    }
+    if (!Object.keys(ended).length) return;
+    setFlash((f) => ({ ...f, ...ended }));
+    setTimeout(
+      () =>
+        setFlash((f) => {
+          const rest = { ...f };
+          for (const k of Object.keys(ended)) delete rest[k];
+          return rest;
+        }),
+      2600,
+    );
+  }, [sessions, order, groups]);
 
   // Keep a valid tab selected as repos open and close. The overview is there from two repos on.
   const showOverview = order.length >= 2;
@@ -141,12 +219,11 @@ export function App() {
   const waiting = [...order, ...groups].filter((r) => sessions[r]?.state.queued).length;
 
   const guard = async (fn: () => Promise<unknown>) => {
-    setError("");
     try {
       await fn();
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
       return false;
     }
   };
@@ -164,7 +241,7 @@ export function App() {
       {/* Narrow screens only (CSS): the page's name and what runs, with the sidebar behind the menu button. */}
       <header className="appbar">
         <button className="ghost appbar-menu" aria-label="Menu" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>
-          ☰
+          <Menu size={18} aria-hidden />
           {attention > 0 && (
             <span className="nav-alert" aria-label={`${attention} waiting for you`}>
               {attention}
@@ -195,11 +272,19 @@ export function App() {
               aria-current={current === OVERVIEW ? "page" : undefined}
               onClick={() => setActive(OVERVIEW)}
             >
-              <span className="nav-icon" aria-hidden>
-                ▦
-              </span>
+              <LayoutDashboard className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Overview</span>
               <span className="nav-meta">{order.length}</span>
+            </button>
+          )}
+          {(order.length > 0 || groups.length > 0) && (
+            <button
+              className="nav-item"
+              onClick={() => setMission(true)}
+              title="Mission control\nEvery repo at once, full screen: what runs, how far, what needs you"
+            >
+              <Radar className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
+              <span className="nav-label">Mission control</span>
             </button>
           )}
           {showAgents && (
@@ -211,9 +296,7 @@ export function App() {
                 setActive(AGENTS);
               }}
             >
-              <span className="nav-icon" aria-hidden>
-                ◈
-              </span>
+              <Bot className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Agents</span>
             </button>
           )}
@@ -223,10 +306,7 @@ export function App() {
             onClick={() => setActive(AGENT_M)}
             title="Agent M: allow or deny the shell commands your agents want to run"
           >
-            <span className="nav-icon" aria-hidden>
-              𝓂
-            </span>
-            &nbsp;
+            <SquareLetterM className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
             <span className="nav-label">Agent M</span>
             {waitingCommands > 0 && (
               <span className="nav-alert" aria-label={`${waitingCommands} waiting`}>
@@ -241,9 +321,7 @@ export function App() {
               onClick={() => setActive(REMOTE)}
               title="Watch and steer YAAIORCH from your phone"
             >
-              <span className="nav-icon" aria-hidden>
-                ⇄
-              </span>
+              <Smartphone className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Remote</span>
               {remote?.enabled && <span className={`status ${remote.tunnel.status === "on" ? "done" : "warn"}`} aria-label="remote access is on" />}
               {!!remote?.requests.length && (
@@ -260,9 +338,7 @@ export function App() {
               onClick={() => setActive(ACCOUNTS)}
               title="Claude logins: a different account per repo"
             >
-              <span className="nav-icon" aria-hidden>
-                ◉
-              </span>
+              <UserRound className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Accounts</span>
               {profiles.length > 0 && <span className="nav-meta">{profiles.length + 1}</span>}
             </button>
@@ -276,11 +352,42 @@ export function App() {
             return (
               <div
                 key={repo}
-                className={`nav-item repo-item ${repo === current ? "active" : ""}`}
-                title={`${repo}\n${st.label}${s.state.profile ? `\nClaude account: ${accountName(s.state.profile)}` : ""}`}
+                className={`nav-item repo-item ${repo === current ? "active" : ""}${drag?.repo === repo ? " is-dragging" : ""}${drag?.over === repo && drag.repo !== repo ? (drag.after ? " drop-after" : " drop-before") : ""}`}
+                title={`${repo}\n${st.label}${s.state.profile ? `\nClaude account: ${accountName(s.state.profile)}` : ""}\nDrag to reorder (or Alt+↑/↓)`}
+                draggable={!client.remote && order.length > 1}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", repo);
+                  setDrag({ repo });
+                }}
+                onDragOver={(e) => {
+                  if (!drag) return;
+                  e.preventDefault();
+                  const box = e.currentTarget.getBoundingClientRect();
+                  const after = e.clientY > box.top + box.height / 2;
+                  if (drag.over !== repo || drag.after !== after) setDrag({ ...drag, over: repo, after });
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (drag) moveRepo(drag.repo, repo, !!drag.after);
+                  setDrag(null);
+                }}
+                onDragEnd={() => setDrag(null)}
               >
-                <button className="nav-main" aria-current={repo === current ? "page" : undefined} onClick={() => setActive(repo)}>
-                  <span className={`status ${st.tone}`} aria-hidden />
+                {!client.remote && order.length > 1 && <GripVertical className="nav-grip" size={14} aria-hidden />}
+                <button
+                  className="nav-main"
+                  aria-current={repo === current ? "page" : undefined}
+                  onClick={() => setActive(repo)}
+                  onKeyDown={(e) => {
+                    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || client.remote) return;
+                    e.preventDefault();
+                    const i = order.indexOf(repo);
+                    const j = i + (e.key === "ArrowUp" ? -1 : 1);
+                    if (j >= 0 && j < order.length) moveRepo(repo, order[j], e.key === "ArrowDown");
+                  }}
+                >
+                  <RepoAvatar name={baseName(repo)} status={st.tone} flash={flash[repo]} />
                   <span className="nav-text">
                     <span className="nav-label">
                       {baseName(repo)}
@@ -294,9 +401,9 @@ export function App() {
                   disabled={busy}
                   aria-label={`Close ${baseName(repo)}`}
                   title={busy ? "Stop this repo's run before closing the tab" : "Close (the repo is not changed)"}
-                  onClick={() => guard(() => transport.removeRepo(repo))}
+                  onClick={() => setClosing(repo)}
                 >
-                  ×
+                  <X size={14} aria-hidden />
                 </button>
               </div>
             );
@@ -315,7 +422,7 @@ export function App() {
                 title={[...g.repos.map((r) => `${r.role}: ${r.path}`), st.label].join("\n")}
               >
                 <button className="nav-main" aria-current={dir === current ? "page" : undefined} onClick={() => setActive(dir)}>
-                  <span className={`status ${st.tone}`} aria-hidden />
+                  <RepoAvatar name={g.name} status={st.tone} flash={flash[dir]} group />
                   <span className="nav-text">
                     <span className="nav-label">{g.name}</span>
                     <span className="nav-sub">{st.label}</span>
@@ -327,13 +434,13 @@ export function App() {
           {client.remote ? null : canPickRepo || !adding ? (
             <div className="nav-actions">
               <button className="ghost" onClick={() => (canPickRepo ? addRepo() : setAdding(true))} title="Open another repo">
-                + Open repo
+                <FolderOpen size={15} strokeWidth={1.75} aria-hidden /> Open repo
               </button>
               <button className="ghost" onClick={() => setNewProject(true)} title="Start a project from a spec in a new folder">
-                + New project
+                <FolderPlus size={15} strokeWidth={1.75} aria-hidden /> New project
               </button>
               <button className="ghost" onClick={() => setGroupDialog({})} title="One goal across a backend and a frontend repo">
-                + New group
+                <Layers size={15} strokeWidth={1.75} aria-hidden /> New group
               </button>
             </div>
           ) : (
@@ -364,58 +471,99 @@ export function App() {
         </nav>
 
         <div className="sidebar-foot">
-          <div className="foot-row">
+          {update && (
+            <button className="update-notice" onClick={() => setAbout(true)} title="A newer YAAIORCH is out: see what changed and install it from About">
+              <ArrowUpCircle size={15} aria-hidden />
+              <span>Update available</span>
+              <span className="update-version">v{update}</span>
+            </button>
+          )}
+          {/* One line: connection and runs, then settings and About; usage bars and today's spend (Limits) under it. */}
+          <div className="foot-row foot-status">
             <span className={`dot ${connected ? "on" : ""}`} aria-hidden />
             <span className="muted" title="Repos running now / repos allowed to run at once">
               {connected ? `${running}/${maxParallel} running${waiting ? ` · ${waiting} waiting` : ""}` : "disconnected"}
             </span>
+            {global.keepAwake && running > 0 && (
+              <span className="awake-mark" title="Keep computer awake is on: this computer will not sleep while runs go on">
+                <Coffee size={13} aria-hidden />
+              </span>
+            )}
+            <span className="spacer" />
+            {!client.remote && (
+              <Popover label="Settings" title="Parallel runs, notifications, keep awake" icon={<Settings2 size={16} aria-hidden />} className="foot-settings">
+                <label
+                  className="setting-row"
+                  title="How many repos may run at the same time; further starts wait for a free slot. Repos on one Claude account share its usage limit."
+                >
+                  <span className="setting-text">
+                    <span className="setting-name">Parallel runs</span>
+                    <span className="setting-hint">Repos that may run at once</span>
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={16}
+                    value={maxParallel}
+                    onChange={(e) => {
+                      const n = Math.round(Number(e.target.value));
+                      if (n >= 1 && n <= 16) guard(() => setMaxParallel(n));
+                    }}
+                  />
+                </label>
+                <label
+                  className="setting-row"
+                  title="A desktop notification when a goal passes or fails, an agent or plan needs your input, or a run waits for the usage limit (only while this window is not in front)"
+                >
+                  <span className="setting-text">
+                    <span className="setting-name">Notify</span>
+                    <span className="setting-hint">When a goal ends or needs you</span>
+                  </span>
+                  <input type="checkbox" role="switch" checked={notifyOn} onChange={(e) => void setNotifyOn(e.target.checked).then(setNotifyOnState)} />
+                </label>
+                <label
+                  className="setting-row"
+                  title="While a goal, queue, new project or group goal runs, this computer does not go to sleep on its own, so a run waiting out the usage limit carries on after the reset. The screen may still turn off; closing a laptop's lid or choosing Sleep still sleeps it. Applies to runs started from now on."
+                >
+                  <span className="setting-text">
+                    <span className="setting-name">Keep computer awake</span>
+                    <span className="setting-hint">{global.keepAwake && running > 0 ? "Awake now, while runs go on" : "While runs go on"}</span>
+                  </span>
+                  <input type="checkbox" role="switch" checked={global.keepAwake} onChange={(e) => guard(() => transport.setKeepAwake(e.target.checked))} />
+                </label>
+              </Popover>
+            )}
+            <button ref={aboutButton} className="ghost icon-button" aria-label="About YAAIORCH" title="About YAAIORCH" onClick={() => setAbout(true)}>
+              <Info size={16} aria-hidden />
+            </button>
           </div>
+          {(() => {
+            // The usage of the account the open repo runs on (the default one elsewhere).
+            const key = sessions[current]?.state.profile ?? "";
+            const usage = global.accounts?.[key]?.usage ?? global.usage;
+            return (
+              <UsageBars
+                usage={usage}
+                caps={global.usageCap}
+                now={now}
+                account={profiles.length ? accountName(key) : undefined}
+                onRefresh={viewOnly ? undefined : () => guard(() => transport.refreshUsage(key))}
+              />
+            );
+          })()}
           <fieldset className="contents" disabled={client.remote}>
             <Limits
               g={global}
-              now={now}
               onBudget={(v) => guard(() => transport.setDailyBudget(v))}
               onCap={(w, v) => guard(() => transport.setUsageCap({ ...global.usageCap, [w]: v }))}
             />
-            <div className="foot-row">
-              <label title="How many repos may run at the same time; further starts wait for a free slot. All repos share one Claude usage limit.">
-                Parallel
-                <input
-                  type="number"
-                  min={1}
-                  max={16}
-                  value={maxParallel}
-                  onChange={(e) => {
-                    const n = Math.round(Number(e.target.value));
-                    if (n >= 1 && n <= 16) guard(() => setMaxParallel(n));
-                  }}
-                />
-              </label>
-              <span className="spacer" />
-              <label
-                className="check switch"
-                title="A desktop notification when a goal passes or fails, an agent or plan needs your input, or a run waits for the usage limit (only while this window is not in front)"
-              >
-                <input type="checkbox" role="switch" checked={notifyOn} onChange={(e) => void setNotifyOn(e.target.checked).then(setNotifyOnState)} /> Notify
-              </label>
-            </div>
-            <div className="foot-row">
-              <label
-                className="check switch"
-                title="While a goal, queue, new project or group goal runs, this computer does not go to sleep on its own, so a run waiting out the usage limit carries on after the reset. The screen may still turn off; closing a laptop's lid or choosing Sleep still sleeps it. Applies to runs started from now on."
-              >
-                <input type="checkbox" role="switch" checked={global.keepAwake} onChange={(e) => guard(() => transport.setKeepAwake(e.target.checked))} /> Keep
-                computer awake
-              </label>
-              {global.keepAwake && running > 0 && <span className="muted">· awake</span>}
-            </div>
           </fieldset>
-          <button ref={aboutButton} className="ghost" onClick={() => setAbout(true)}>
-            About YAAIORCH
-          </button>
         </div>
       </aside>
 
+      <Toaster />
+      <TooltipLayer />
+      {mission && <MissionControl sessions={sessions} keys={[...order, ...groups]} global={global} onOpen={setActive} onClose={() => setMission(false)} />}
       <main className="main">
         <ErrorBoundary resetKey={current}>
           {about && (
@@ -427,10 +575,21 @@ export function App() {
               }}
             />
           )}
-          {error && (
-            <p className="error callout" role="alert">
-              {error}
-            </p>
+          {closing && (
+            <ConfirmDialog
+              title={`Close ${baseName(closing)}?`}
+              confirmLabel="Close repo"
+              onCancel={() => setClosing("")}
+              onConfirm={() => {
+                const repo = closing;
+                setClosing("");
+                void guard(() => transport.removeRepo(repo));
+              }}
+            >
+              <p className="muted">
+                Its tab closes; the folder, its queue and its history stay as they are. Open it again any time with <b>Open repo</b>.
+              </p>
+            </ConfirmDialog>
           )}
           {groupDialog && (
             <GroupDialog

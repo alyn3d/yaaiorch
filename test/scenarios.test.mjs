@@ -1500,6 +1500,25 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     assert.deepEqual(readdirSync(join(crash, ".orchestrator", "commands")), []);
   });
 
+  test("orch usage: a one-word Haiku call prints the fresh 5-hour and weekly readings and its cost", () => {
+    const dir = repo();
+    const run = (env) =>
+      spawnSync(process.execPath, [TSX, ORCH, "usage"], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, CLAUDE_BIN: FAKE, ORCH_CHAT_DIR: join(dir, "..", `${basename(dir)}-usage`), ...env },
+      });
+    const r = run({ FAKE_USAGE: "0.42,0.1" });
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
+    assert.equal(out.fiveHour.pct, 42);
+    assert.equal(out.week.pct, 10);
+    assert.ok(out.fiveHour.resetsAt > Date.now());
+    assert.equal(typeof out.cost, "number");
+    const none = JSON.parse(run({}).stdout.trim().split(/\r?\n/).pop());
+    assert.equal(none.fiveHour, undefined, "an API key login reports no windows");
+  });
+
   test("orch chat --warm: gathers the machine status once, and the next question uses it", () => {
     const dir = repo();
     const chatDir = join(dir, "..", `${basename(dir)}-warm`);

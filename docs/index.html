@@ -463,6 +463,7 @@
 
       .shot-controls {
         display: flex;
+        flex-wrap: wrap;
         justify-content: center;
         gap: 8px;
         margin-top: 16px;
@@ -603,6 +604,46 @@
           grid-template-columns: minmax(0, 1fr);
           gap: 44px;
           padding-top: 64px;
+        }
+      }
+
+      /* Mission control: the copy beside a wide window. */
+      .mission-highlight {
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+        gap: 56px;
+        padding-top: 72px;
+      }
+
+      .mission-shot {
+        margin: 0;
+      }
+
+      .mission-shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      .mission-shot figcaption {
+        margin-top: 14px;
+        color: var(--muted);
+        font-size: 14px;
+        text-align: center;
+      }
+
+      .mission-copy kbd {
+        padding: 1px 6px;
+        border: 1px solid #343d55;
+        border-radius: 6px;
+        background: #151a27;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.88em;
+      }
+
+      @media (max-width: 800px) {
+        .mission-highlight {
+          grid-template-columns: minmax(0, 1fr);
         }
       }
 
@@ -1606,7 +1647,7 @@
       .ruler-nav a.is-current { --s: 1.4; color: var(--text); }
       .ruler-nav a:hover { color: var(--text); }
       .ruler-nav a:focus-visible { border-radius: 3px; outline: 2px solid var(--blue); outline-offset: 3px; }
-      #overview, #inside, #remote, #accounts, #get-started, #build { scroll-margin-top: 96px; }
+      #overview, #inside, #mission, #remote, #accounts, #get-started, #build { scroll-margin-top: 96px; }
       @media (prefers-reduced-motion: reduce) { .ruler-nav a, .ruler-hover { transition: none !important; } }
 
       @media (prefers-reduced-motion: reduce) {
@@ -1665,16 +1706,16 @@
           </p>
         </div>
         <div class="hero-product" aria-label="YAAIORCH app preview">
-          <div class="hero-product-bar"><i></i><i></i><i></i><span>YAAIORCH / project overview</span></div>
+          <div class="hero-product-bar"><i></i><i></i><i></i><span>YAAIORCH / storefront-web</span></div>
           <img
-            src="assets/app-board.webp"
-            width="1917"
-            height="1077"
+            src="assets/app-run.webp"
+            width="1920"
+            height="1080"
             fetchpriority="high"
             decoding="async"
-            alt="Simulated YAAIORCH project overview showing active work, approvals, pull requests and completed goals across three projects."
+            alt="Simulated YAAIORCH run: three agents build a checkout page in parallel, with the round's steps, a task timeline, cost and a Stop button, while other repos wait in the sidebar."
           />
-          <div class="hero-product-caption"><b>Plan → parallel work → checks → QA</b> &nbsp; Follow every step in one place.</div>
+          <div class="hero-product-caption"><b>Plan → parallel work → checks → QA</b> &nbsp; Watch every step as it happens.</div>
         </div>
       </section>
 
@@ -1692,65 +1733,149 @@
           <p>Follow parallel tasks, approvals and checks in the app as they happen.</p>
         </div>
         <div class="shot-stage">
-        <figure class="shot-slide" id="shot-run">
+        <figure class="shot-slide" id="shot-mission">
           <div class="shot-frame">
             <img
-              src="assets/app-run.webp"
-              width="1917"
-              height="1077"
+              src="assets/app-mission.webp"
+              width="1920"
+              height="1080"
               loading="lazy"
               decoding="async"
-              alt="The YAAIORCH app showing a simulated run with phase and parallel task timelines, agent activity, and a queue of goals."
+              alt="Mission control: every repo at once, with progress rings; two tiles glow amber because they wait for you."
             />
           </div>
-          <figcaption>A simulated run: phase and task timelines, agent activity, cost, and the queue.</figcaption>
+          <figcaption>Simulated: mission control, full screen. Running work first; what needs you glows amber.</figcaption>
         </figure>
         <figure class="shot-slide" id="shot-board">
           <div class="shot-frame">
             <img
               src="assets/app-board.webp"
-              width="1917"
-              height="1077"
+              width="1920"
+              height="1080"
               loading="lazy"
               decoding="async"
-              alt="The YAAIORCH Overview showing three simulated projects and a work board with working, needs you, in review, and done cards."
+              alt="The Overview: every repo's status, goal, round, tasks and cost, above a work board with working, needs you, in review and done."
             />
           </div>
-          <figcaption>A simulated three-project Overview: follow active work, approvals, PRs and completed queue goals.</figcaption>
+          <figcaption>Simulated: five repos in the Overview and the work board.</figcaption>
+        </figure>
+        <figure class="shot-slide" id="shot-approval">
+          <div class="shot-frame">
+            <img
+              src="assets/app-approval.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="A plan waiting for approval: its summary and tasks, with Build it, Edit plan and Send back."
+            />
+          </div>
+          <figcaption>Simulated: approve, edit or send back a plan before anything is built.</figcaption>
+        </figure>
+        <figure class="shot-slide" id="shot-done">
+          <div class="shot-frame">
+            <img
+              src="assets/app-done.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="A finished goal: a green check, every step done, the task timeline, costs and token counts."
+            />
+          </div>
+          <figcaption>Simulated: a passed goal, with every step, task and cost accounted for.</figcaption>
+        </figure>
+        <figure class="shot-slide" id="shot-diff">
+          <div class="shot-frame">
+            <img
+              src="assets/app-diff.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="A round's diff shown as code: file headers, hunks, and added lines in green."
+            />
+          </div>
+          <figcaption>Simulated: each round's diff, readable as code.</figcaption>
         </figure>
         <figure class="shot-slide" id="shot-agent-m">
           <div class="shot-frame">
             <img
               src="assets/app-agent-m.webp"
-              width="1917"
-              height="1077"
+              width="1920"
+              height="1080"
               loading="lazy"
               decoding="async"
-              alt="The Agent M page: an agent asks to run npm install zod and waits for Allow, Always allow, Always allow npm install or Deny, above a chat answer explaining why a run failed."
+              alt="Agent M: an agent waits to run npm install zod (Allow, Always allow or Deny), and the chat sums up what waits for you."
             />
           </div>
-          <figcaption>Agent M, simulated: an agent waits for your OK to run a command, and the chat explains a failed run.</figcaption>
+          <figcaption>Simulated: approve the commands agents want to run, and ask Agent M what is going on.</figcaption>
+        </figure>
+        <figure class="shot-slide" id="shot-settings">
+          <div class="shot-frame">
+            <img
+              src="assets/app-settings.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="Run settings as grouped switches with a line each, and the Power menu listing the models each tier uses."
+            />
+          </div>
+          <figcaption>Simulated: run settings, each with a line on what it does.</figcaption>
+        </figure>
+        <figure class="shot-slide" id="shot-new-project">
+          <div class="shot-frame">
+            <img
+              src="assets/app-new-project.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="The New project dialog: a folder, a name, a spec for a habit tracker, and how to run it."
+            />
+          </div>
+          <figcaption>Simulated: a whole project from one spec.</figcaption>
         </figure>
         <figure class="shot-slide" id="shot-group">
           <div class="shot-frame">
             <img
               src="assets/app-group.webp"
-              width="1917"
-              height="1077"
+              width="1920"
+              height="1080"
               loading="lazy"
               decoding="async"
-              alt="A repo group waiting for plan approval: the coordinator's goals for the backend and the frontend as short lists, and their API contract one rule per line, for sorting items by price."
+              alt="The repo group form: a backend and a frontend card joined by the API contract."
             />
           </div>
-          <figcaption>A repo group on two demo repos: one goal, an API contract and a goal per repo, each laid out as a short list, waiting for your approval.</figcaption>
+          <figcaption>Simulated: one goal across a backend and a frontend.</figcaption>
+        </figure>
+        <figure class="shot-slide" id="shot-accounts">
+          <div class="shot-frame">
+            <img
+              src="assets/app-accounts.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="The Accounts page: the default and a work account, each logged in, with today's spend, usage and the repos on it."
+            />
+          </div>
+          <figcaption>Simulated: a Claude login per repo, with limits per account.</figcaption>
         </figure>
         </div>
         <div class="shot-progress" aria-hidden="true" hidden><span></span></div>
         <div class="shot-controls" role="group" aria-label="Choose a screenshot" hidden>
-          <button type="button" aria-controls="shot-run" aria-pressed="true">Run details</button>
+          <button type="button" aria-controls="shot-mission" aria-pressed="true">Mission control</button>
           <button type="button" aria-controls="shot-board" aria-pressed="false">Work board</button>
+          <button type="button" aria-controls="shot-approval" aria-pressed="false">Plan approval</button>
+          <button type="button" aria-controls="shot-done" aria-pressed="false">Finished goal</button>
+          <button type="button" aria-controls="shot-diff" aria-pressed="false">Round diff</button>
           <button type="button" aria-controls="shot-agent-m" aria-pressed="false">Agent M</button>
+          <button type="button" aria-controls="shot-settings" aria-pressed="false">Run settings</button>
+          <button type="button" aria-controls="shot-new-project" aria-pressed="false">New project</button>
           <button type="button" aria-controls="shot-group" aria-pressed="false">Repo groups</button>
+          <button type="button" aria-controls="shot-accounts" aria-pressed="false">Accounts</button>
         </div>
         <div class="eval-proof" role="group" aria-label="Evaluation results, November 2026">
           <span class="eval-proof-count">164</span>
@@ -1767,6 +1892,45 @@
         </div>
       </div>
 
+      <section class="wrap remote-highlight mission-highlight" id="mission" aria-labelledby="mission-title">
+        <div class="remote-copy mission-copy">
+          <span class="eyebrow">New · Mission control</span>
+          <h2 id="mission-title">Every repo. <span class="gradient">One glance.</span></h2>
+          <p>
+            Running five goals in five repos? Mission control fills the screen with a tile per repo and group, readable
+            from across the room: what each one is doing now, its round, time and cost, and a ring that fills as the
+            round moves on.
+          </p>
+          <ul class="remote-points">
+            <li>
+              <b>What needs you glows.</b> A plan to approve, a command to allow or a question to answer turns its tile
+              amber, so nothing sits waiting on you unnoticed.
+            </li>
+            <li>
+              <b>Running work first.</b> Busy repos sort to the top, finished and idle ones follow, and the 5-hour and
+              weekly usage bars sit in the corner.
+            </li>
+            <li>
+              <b>One click back in.</b> Press a tile to open that repo, or <kbd>Esc</kbd> to close it.
+            </li>
+          </ul>
+        </div>
+        <figure class="mission-shot">
+          <div class="mock-window">
+            <div class="mock-bar"><i></i><i></i><i></i><span>YAAIORCH / mission control</span></div>
+            <img
+              src="assets/app-mission.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="Simulated mission control: a tile per repo with a progress ring, phase, time and cost; two tiles waiting for you glow amber, and the 5-hour and weekly usage sit in the corner."
+            />
+          </div>
+          <figcaption>Simulated: mission control with five repos, two of them waiting for you.</figcaption>
+        </figure>
+      </section>
+
       <section class="wrap remote-highlight" id="remote" aria-labelledby="remote-title">
         <div class="remote-copy">
           <span class="eyebrow">New · Remote access</span>
@@ -1774,7 +1938,7 @@
           <p>
             Turn on remote access, scan a QR code, and your phone shows what the agents are doing: every repo, plan,
             log and cost, as it happens. Approve a plan, allow a command, stop a run or queue the next goal without
-            walking back to your desk.
+            walking back to your desk. The phone gets the same app, laid out for a thumb.
           </p>
           <ul class="remote-points">
             <li>
@@ -1799,10 +1963,10 @@
               height="2532"
               loading="lazy"
               decoding="async"
-              alt="YAAIORCH on a paired phone: the Overview with three simulated repos, one building, one waiting for plan approval, one with two queued goals, under a banner saying the phone has control."
+              alt="YAAIORCH on a paired phone: a simulated run with its steps, task timeline and cost under a status card whose Stop button stays pinned to the top while you scroll."
             />
           </div>
-          <figcaption>Simulated: three repos seen from a paired phone.</figcaption>
+          <figcaption>Simulated: a run followed from a paired phone.</figcaption>
         </figure>
       </section>
 
@@ -1957,8 +2121,8 @@
             <h3>See what happened</h3>
             <p>
               Follow each round's phases, see parallel tasks overlap, and watch recent tool-request categories as agents
-              work. Inspect task reports, Git diffs and browser screenshots, see token counts alongside cost, and replay
-              past runs from history.
+              work. Inspect task reports, each round's diff laid out like code, and browser screenshots, see token counts
+              alongside cost, and replay past runs from history. Mission control shows every repo at once.
             </p>
           </article>
           <article class="feature">
@@ -2156,7 +2320,7 @@
         // Sections fade up as they enter; siblings follow each other by 90 ms.
         const targets = [
           ...document.querySelectorAll(
-            ".workflow, .shot-intro, .shot-stage, .eval-proof, .trust-item, .remote-copy > *, .remote-phone, .accounts-mock, .section-heading, .feature, .getting-started > *, .cta > *",
+            ".workflow, .shot-intro, .shot-stage, .eval-proof, .trust-item, .remote-copy > *, .remote-phone, .mission-shot, .accounts-mock, .section-heading, .feature, .getting-started > *, .cta > *",
           ),
         ];
         const siblings = new Map();
@@ -2218,6 +2382,7 @@
         const SECTIONS = [
           ["overview", "Overview"],
           ["inside", "Inside a run"],
+          ["mission", "Mission control"],
           ["remote", "Remote"],
           ["accounts", "Accounts"],
           ["how-it-works", "How it works"],

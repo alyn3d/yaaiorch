@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { transport, type BrowserSetup as Setup } from "./transport";
+import { PickMenu } from "./PickMenu";
 
 export function BrowserSetup({ repo, busy }: { repo: string; busy: boolean }) {
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -62,17 +63,16 @@ export function BrowserSetup({ repo, busy }: { repo: string; busy: boolean }) {
           )}
           {!manual && setup.candidates.length > 0 && (
             <>
-              <label>
+              <div className="pick-field">
                 Web app
-                <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-                  <option value="">Choose an app</option>
-                  {setup.candidates.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.directory}: {c.command}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <PickMenu
+                  label="Web app for browser checks"
+                  value={selected}
+                  display={candidate ? undefined : <span className="muted">Choose an app</span>}
+                  options={setup.candidates.map((c) => ({ value: c.id, label: c.directory === "." ? "Repo root" : c.directory, note: c.command }))}
+                  onPick={setSelected}
+                />
+              </div>
               {candidate && (
                 <p>
                   Enabling runs <code>{candidate.command}</code> in <code>{candidate.directory}</code> when needed. Script:{" "}

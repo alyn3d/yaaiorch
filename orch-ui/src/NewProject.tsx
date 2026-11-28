@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useState } from "react";
+import { PickMenu } from "./PickMenu";
+import { POWER_OPTIONS } from "./Settings";
 import type { Power } from "./types";
 import { transport } from "./transport";
+import { DialogShell, Field } from "./Dialog";
+import { FolderOpen, FolderPlus, Sparkles } from "lucide-react";
 
-const POWERS: Power[] = ["max", "heavy", "balanced", "economy"];
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const PARENT_KEY = "yaaiorch.newProjectParent";
 
@@ -64,93 +67,130 @@ export function NewProjectDialog({ onCreated, onClose }: { onCreated: (repo: str
     }
   };
 
+  // Where it will land, as the user's own path separator writes it.
+  const sep = parent.includes("\\") ? "\\" : "/";
+  const target = parent.trim() && nameOk ? `${parent.trim().replace(/[\\/]+$/, "")}${sep}${name.trim()}` : "";
+  const words = spec.trim() ? spec.trim().split(/\s+/).length : 0;
+
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <section
-        className="card new-project modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="new-project-title"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onClose();
-        }}
-      >
-        <div className="card-head">
-          <h2 id="new-project-title">New project</h2>
-          <span className="spacer" />
-          <button onClick={onClose}>Close</button>
-        </div>
-        <p className="muted">
-          A new folder with git, your spec as <code>SPEC.md</code>, and the spec split by the architect into queued goals (the scaffold first) with suggested
-          checks. It opens as a tab; review the queue there, or let it start building right away.
-        </p>
-        <div className="row">
-          <label className="grow">
-            Create in
-            <input autoFocus placeholder="Parent folder, e.g. D:\Projects" value={parent} onChange={(e) => setParent(e.target.value)} />
-          </label>
-          {transport.canPickRepo && (
-            <button
-              onClick={async () => {
-                const p = await transport.pickFolder();
-                if (p) setParent(p);
-              }}
-            >
-              Browse…
-            </button>
+    <DialogShell
+      id="new-project"
+      icon={<FolderPlus size={20} />}
+      title="New project"
+      subtitle="From a spec to a repo with a queue of goals"
+      className="new-project"
+      onClose={onClose}
+      footer={
+        <>
+          {error ? (
+            <span className="dialog-error">{error}</span>
+          ) : (
+            <span className="dialog-note">{target ? `Creates ${target}` : "Choose a folder, a name and a spec"}</span>
           )}
-          <label>
-            Name
-            <input placeholder="my-app" value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-        </div>
-        {name && !nameOk && <p className="error">Name: letters, digits, dots, dashes and underscores (starting with a letter or digit).</p>}
-        <textarea
-          rows={10}
-          placeholder="The spec: what to build, the stack if you have a preference, the features, anything that matters"
-          value={spec}
-          onChange={(e) => setSpec(e.target.value)}
-        />
-        <div className="row">
-          <label title="Installs dependencies when a manifest changes, run by orch before the checks (agents never install). It runs packages' install scripts with your rights; --ignore-scripts is safer. Empty: no dependencies are installed.">
-            Setup
-            <input placeholder="e.g. npm install (optional)" value={setup} onChange={(e) => setSetup(e.target.value)} />
-          </label>
-          <label title="An empty repo you created on GitHub, GitLab, Bitbucket, Codeberg or any git server. It becomes origin and gets the first commit; pull requests go there. Empty: local only (add one later with git remote add origin URL).">
-            Remote
-            <input placeholder="e.g. git@codeberg.org:me/app.git (optional)" value={remote} onChange={(e) => setRemote(e.target.value)} spellCheck={false} />
-          </label>
-          <label>
-            Power
-            <select value={power} onChange={(e) => setPower(e.target.value as Power)}>
-              {POWERS.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-          </label>
-          <label title="Budget per goal, and for splitting the spec (USD). Empty: no limit.">
-            Max $ per goal
-            <input type="number" min={0} step={0.5} placeholder="none" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} />
-          </label>
-          <label title="With Start building: a budget for all the goals together; the queue stops before the next goal once it is spent (USD). Empty: no limit.">
-            Total $
-            <input type="number" min={0} step={1} placeholder="none" value={total} disabled={!start} onChange={(e) => setTotal(e.target.value)} />
-          </label>
-          <label className="check" title="Run the queue until it is empty as soon as the goals are queued">
-            <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /> Start building right away
-          </label>
           <span className="spacer" />
+          <button onClick={onClose}>Cancel</button>
           <button className="primary" disabled={busy || !ready} onClick={create}>
-            Create project
+            <Sparkles size={15} aria-hidden /> {busy ? "Creating…" : "Create project"}
           </button>
+        </>
+      }
+    >
+      <p className="dialog-intro">
+        A new folder with git, your spec as <code>SPEC.md</code>, and the spec split by the architect into queued goals (the scaffold first) with suggested
+        checks. It opens as a tab; review the queue there, or let it start building right away.
+      </p>
+
+      <section className="dialog-section">
+        <h3>Where</h3>
+        <div className="field-row">
+          <Field label="Create in" grow>
+            <span className="input-with-button">
+              <input autoFocus placeholder="Parent folder, e.g. D:\Projects" value={parent} onChange={(e) => setParent(e.target.value)} />
+              {transport.canPickRepo && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const p = await transport.pickFolder();
+                    if (p) setParent(p);
+                  }}
+                >
+                  <FolderOpen size={15} aria-hidden /> Browse
+                </button>
+              )}
+            </span>
+          </Field>
+          <Field label="Name" error={!!name && !nameOk && "Letters, digits, dots, dashes, underscores"}>
+            <input placeholder="my-app" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
+          </Field>
         </div>
-        {error && <p className="error">{error}</p>}
       </section>
-    </div>
+
+      <section className="dialog-section">
+        <h3>What to build</h3>
+        <Field
+          label="Spec"
+          hint={
+            words
+              ? `${words} words. The more detail, the better the plan.`
+              : "What to build, the stack if you have a preference, the features, anything that matters."
+          }
+        >
+          <textarea
+            rows={7}
+            placeholder="An inventory app for a small shop: products, stock levels, low-stock alerts…"
+            value={spec}
+            onChange={(e) => setSpec(e.target.value)}
+          />
+        </Field>
+      </section>
+
+      <section className="dialog-section">
+        <h3>How to run it</h3>
+        <div className="field-row">
+          <Field label="Power" menu hint="Models for each role">
+            <PickMenu label="Power" value={power} options={POWER_OPTIONS} onPick={(v) => setPower(v as Power)} />
+          </Field>
+          <Field label="Max $ per goal" hint="And for the split; empty: none" title="Budget per goal, and for splitting the spec (USD). Empty: no limit.">
+            <input type="number" min={0} step={0.5} placeholder="none" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} />
+          </Field>
+          <Field
+            label="Total $"
+            hint={start ? "For all goals together" : "With Start building"}
+            title="With Start building: a budget for all the goals together; the queue stops before the next goal once it is spent (USD). Empty: no limit."
+          >
+            <input type="number" min={0} step={1} placeholder="none" value={total} disabled={!start} onChange={(e) => setTotal(e.target.value)} />
+          </Field>
+        </div>
+        <label className="switch-row" title="Run the queue until it is empty as soon as the goals are queued">
+          <span className="setting-text">
+            <span className="setting-name">Start building right away</span>
+            <span className="setting-hint">Run the queue until it is empty as soon as the goals are queued. Otherwise review the queue first.</span>
+          </span>
+          <input type="checkbox" role="switch" checked={start} onChange={(e) => setStart(e.target.checked)} />
+        </label>
+      </section>
+
+      <details className="dialog-more" open={!!(setup || remote) || undefined}>
+        <summary>More options</summary>
+        <div className="field-row">
+          <Field
+            label="Setup"
+            grow
+            hint="Installs dependencies when a manifest changes; agents never install"
+            title="Run by orch before the checks when a manifest changed. It runs packages' install scripts with your rights; --ignore-scripts is safer. Empty: no dependencies are installed."
+          >
+            <input placeholder="e.g. npm install" value={setup} onChange={(e) => setSetup(e.target.value)} />
+          </Field>
+          <Field
+            label="Remote"
+            grow
+            hint="An empty repo on any git host; pull requests go there"
+            title="It becomes origin and gets the first commit. Empty: local only (add one later with git remote add origin URL)."
+          >
+            <input placeholder="e.g. git@codeberg.org:me/app.git" value={remote} onChange={(e) => setRemote(e.target.value)} spellCheck={false} />
+          </Field>
+        </div>
+      </details>
+    </DialogShell>
   );
 }

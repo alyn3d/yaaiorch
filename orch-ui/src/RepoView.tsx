@@ -1,21 +1,40 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PickMenu } from "./PickMenu";
 import { pluginOpts } from "./Plugins";
 import type { Power, Profile } from "./types";
 import { DiffViewer, RunPanel, TokenCount } from "./RunView";
 import { BriefBox } from "./Brief";
 import { OpenIn } from "./OpenIn";
 import { AccountMenu } from "./AccountMenu";
+import { MoreMenu } from "./MoreMenu";
+import { RepoAvatar } from "./RepoAvatar";
+import { toast } from "./Toaster";
+import { CountUp } from "./CountUp";
+import { elapsedText as elapsed, roundProgress, runPhase } from "./runProgress";
+import {
+  BookOpen,
+  Eraser,
+  History,
+  ListChecks,
+  ListOrdered,
+  ListPlus,
+  Play,
+  Repeat,
+  Share2,
+  SkipForward,
+  Square,
+  SquareTerminal,
+  X as XIcon,
+} from "lucide-react";
 import { briefProgress, leftText } from "./progress";
 import { usd } from "./repoStatus";
-import { SettingsPanel, modelSpec, useRepoSettings } from "./Settings";
+import { POWER_OPTIONS, SettingsPanel, modelSpec, useRepoSettings } from "./Settings";
 import { RunHistory } from "./RunHistory";
 import { transport } from "./transport";
 import { useFindings, type Session } from "./useOrch";
-
-const POWERS: Power[] = ["max", "heavy", "balanced", "economy"];
 
 /** Everything for one repo: goal form, settings, notices, queue, run panel and log. */
 /**
@@ -25,7 +44,59 @@ const POWERS: Power[] = ["max", "heavy", "balanced", "economy"];
 export function RepoView({ session, hidden, profiles = [], onAccounts }: { session: Session; hidden: boolean; profiles?: Profile[]; onAccounts?: () => void }) {
   const { state, log, run } = session;
   const repo = state.repo;
-  const [goal, setGoal] = useState("");
+  const goalKey = `yaaiorch.goal:${repo}`;
+  const [goal, setGoalState] = useState(() => {
+    try {
+      return localStorage.getItem(goalKey) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const setGoal = (v: string) => {
+    setGoalState(v);
+    try {
+      if (v) localStorage.setItem(goalKey, v);
+      else localStorage.removeItem(goalKey);
+    } catch {
+      /* storage blocked: the text lives until reload */
+    }
+  };
+  /** The composer shows the goal box or the big brief; a new split proposal brings the brief forward. */
+  const [tab, setTab] = useState<"goal" | "brief">("goal");
+  const proposalAt = session.proposal?.at;
+  useEffect(() => {
+    if (proposalAt) setTab("brief");
+  }, [proposalAt]);
+  /** Live output starts closed and opens itself when a process ends with an error. */
+  const [logOpen, setLogOpen] = useState(false);
+  const lastLine = log.at(-1) ?? "";
+  useEffect(() => {
+    if (/^-- exited \((?!0\)|null\))/.test(lastLine)) setLogOpen(true);
+  }, [lastLine]);
+  /** The log follows new lines only while it is scrolled to the bottom, so reading older lines is not interrupted. */
+  const stick = useRef(true);
+  // The status bar's clock ticks only while something runs.
+  const [now, setNow] = useState(Date.now());
+  /** How far the live round is, for the line along the status bar's bottom. */
+  const roundDone = state.running && run ? roundProgress(run) : null;
+  /** The Goal / Big brief underline slides to the selected tab: its place and width, measured from the tab. */
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [underline, setUnderline] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const active = tabsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (active) setUnderline({ left: active.offsetLeft, width: active.offsetWidth });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [tab, hidden, session.proposal?.goals.length]);
+  useEffect(() => {
+    if (!state.running) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [state.running]);
   const [settings, setSettings, settingsError] = useRepoSettings(repo);
   const { power, maxRounds, maxCost, queueBudget } = settings;
   /** A GitHub label to import issues with; Loop (watch) keeps pulling new ones in. */
@@ -46,17 +117,15 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
   };
   const [dryRun, setDryRun] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState(false);
-  const [error, setError] = useState("");
   const logRef = useRef<HTMLPreElement>(null);
 
   const call = useCallback(
     async (path: string, body: Record<string, unknown> = {}) => {
-      setError("");
       try {
         await transport.call(path, { ...body, repo });
         return true;
       } catch (e) {
-        setError((e as Error).message);
+        toast.error((e as Error).message);
         return false;
       }
     },
@@ -65,8 +134,8 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
 
   useEffect(() => {
     const el = logRef.current;
-    if (el && !hidden) el.scrollTop = el.scrollHeight;
-  }, [log, hidden]);
+    if (el && !hidden && logOpen && stick.current) el.scrollTop = el.scrollHeight;
+  }, [log, hidden, logOpen]);
 
   // A group run holds this repo (its events show here): its own starts are refused until the group is done.
   const busy = !!state.running || !!state.queued || !!state.inGroup;
@@ -122,10 +191,17 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
     <div className="repo-view" hidden={hidden}>
       <header className="page-head">
         <div className="page-title">
-          <h2>{name}</h2>
-          <p className="path" title={repo}>
+          <h2 className="title-with-avatar">
+            <RepoAvatar name={name} size={26} />
+            {name}
+          </h2>
+          <button
+            className="path path-copy"
+            title={`${repo}\nClick to copy the path`}
+            onClick={() => void navigator.clipboard?.writeText(repo).then(() => toast.success("Path copied"))}
+          >
             {repo}
-          </p>
+          </button>
         </div>
         <div className="page-actions">
           {onAccounts ? (
@@ -138,7 +214,13 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
                   ? "Stop this repo's run (or its group's) before changing its Claude account"
                   : "The Claude login this repo's agents use. Accounts are added and logged in on the Accounts page."
               }
-              onPick={(profile) => void call("repo-profile", { profile })}
+              onPick={(profile) =>
+                void call("repo-profile", { profile }).then(
+                  (ok) =>
+                    ok &&
+                    toast.success(`${name} now uses the ${profile ? (profiles.find((p) => p.id === profile)?.name ?? profile) : "default"} Claude account`),
+                )
+              }
               onManage={onAccounts}
             />
           ) : (
@@ -148,22 +230,79 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
             </span>
           )}
           <OpenIn repo={repo} />
-          <button
-            disabled={busy || badSettings}
-            title="Read-only: the architect studies the repo and writes .orchestrator/brief.md (stack, layout, conventions, commands), which every later goal and its agents reuse. Runs at this power tier; one agent call."
-            onClick={() => call("learn", opts)}
-          >
-            Learn repo
-          </button>
-          <button
-            disabled={busy || badSettings}
-            title="Proposes what orch learned here (the project brief and lasting notes) as a section of CLAUDE.md, committed on an orchestrator/claude-md-* branch for you to review and merge. Your working tree is not touched. One agent call."
-            onClick={() => call("share", opts)}
-          >
-            Share to CLAUDE.md
-          </button>
+          <MoreMenu
+            label="More actions for this repo"
+            items={[
+              {
+                label: "Learn repo",
+                icon: <BookOpen size={15} strokeWidth={2} aria-hidden />,
+                disabled: busy || badSettings,
+                title:
+                  "Read-only: the architect studies the repo and writes .orchestrator/brief.md (stack, layout, conventions, commands), which every later goal and its agents reuse. Runs at this power tier; one agent call.",
+                onClick: () => void call("learn", opts),
+              },
+              {
+                label: "Share to CLAUDE.md",
+                icon: <Share2 size={15} strokeWidth={2} aria-hidden />,
+                disabled: busy || badSettings,
+                title:
+                  "Proposes what orch learned here (the project brief and lasting notes) as a section of CLAUDE.md, committed on an orchestrator/claude-md-* branch for you to review and merge. Your working tree is not touched. One agent call.",
+                onClick: () => void call("share", opts),
+              },
+            ]}
+          />
         </div>
       </header>
+
+      {(state.running || state.queued) && (
+        <section className={`run-status ${state.running ? "is-running" : "is-waiting"}`} role="status">
+          <span className="run-status-dot" aria-hidden />
+          <div className="run-status-text">
+            {state.running ? (
+              <>
+                <strong>{state.running.label}</strong>
+                <span className="muted">
+                  {run && run.status === "running" ? `${runPhase(run, now)} · ` : ""}
+                  {elapsed(now - state.running.startedAt)}
+                  {run && run.status === "running" && run.cost > 0 && (
+                    <>
+                      {" · "}
+                      <CountUp value={run.cost} format={usd} />
+                    </>
+                  )}
+                </span>
+              </>
+            ) : (
+              <>
+                <strong>Waiting to start</strong>
+                <span className="muted">{state.waitReason ?? "free slot"}</span>
+              </>
+            )}
+          </div>
+          <span className="spacer" />
+          {state.running?.label === "queue loop" && (
+            <button title="Let the current goal finish, then stop the queue (pending goals stay pending)" onClick={() => call("stop-after")}>
+              <SkipForward size={15} strokeWidth={2} aria-hidden /> Stop after this goal
+            </button>
+          )}
+          <button className="danger" onClick={() => call("stop")}>
+            {state.queued && !state.running ? (
+              <>
+                <XIcon size={15} strokeWidth={2} aria-hidden /> Cancel
+              </>
+            ) : (
+              <>
+                <Square size={12} strokeWidth={2.5} fill="currentColor" aria-hidden /> Stop
+              </>
+            )}
+          </button>
+          {roundDone !== null && (
+            <div className="run-progress" aria-hidden>
+              <span style={{ transform: `scaleX(${roundDone})` }} />
+            </div>
+          )}
+        </section>
+      )}
 
       {problems.length > 0 && (
         <section className="callout warn">
@@ -222,53 +361,85 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
       )}
 
       <section className="card composer">
-        <textarea
-          aria-label="Goal"
-          placeholder="Describe a goal, e.g. add a login page with a /auth API (include a Figma link if any)"
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          rows={3}
-        />
-        <div className="composer-bar">
-          <label>
-            Power
-            <select value={power} onChange={(e) => setSettings({ ...settings, power: e.target.value as Power })}>
-              {POWERS.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Rounds
-            <input type="number" min={1} max={20} value={maxRounds} onChange={(e) => setSettings({ ...settings, maxRounds: Number(e.target.value) })} />
-          </label>
-          <label title="Stop the goal once agent calls have cost this much (USD). Empty: no limit.">
-            Max $
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              placeholder="none"
-              value={maxCost}
-              onChange={(e) => setSettings({ ...settings, maxCost: e.target.value })}
-            />
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} /> Plan only
-          </label>
-          <span className="spacer" />
-          <button
-            disabled={!goal.trim()}
-            onClick={async () => {
-              if (await call("add", { goal })) setGoal("");
-            }}
-          >
-            Add to queue
+        <div className="composer-tabs" role="tablist" aria-label="What to start" ref={tabsRef}>
+          {underline && <span className="tab-underline" style={{ transform: `translateX(${underline.left}px)`, width: underline.width }} aria-hidden />}
+          <button role="tab" aria-selected={tab === "goal"} className={tab === "goal" ? "is-active" : ""} onClick={() => setTab("goal")}>
+            Goal
           </button>
-          <button className="primary" disabled={busy || !goal.trim() || badSettings} onClick={() => call("run", { goal, ...opts })}>
-            Run now
+          <button
+            role="tab"
+            aria-selected={tab === "brief"}
+            className={tab === "brief" ? "is-active" : ""}
+            title="Split a whole spec into goals"
+            onClick={() => setTab("brief")}
+          >
+            Big brief
+            {session.proposal && <span className="badge">{session.proposal.goals.length}</span>}
           </button>
         </div>
+        {tab === "brief" ? (
+          <BriefBox repo={repo} busy={busy} disabled={badSettings} proposal={session.proposal} call={call} opts={loopOpts} />
+        ) : (
+          <>
+            <textarea
+              aria-label="Goal"
+              placeholder="Describe a goal, e.g. add a login page with a /auth API (include a Figma link if any). Ctrl+Enter runs it."
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !goal.trim()) return;
+                e.preventDefault();
+                // While this repo is busy, Ctrl+Enter queues the goal instead.
+                if (busy)
+                  void call("add", { goal }).then((ok) => {
+                    if (!ok) return;
+                    setGoal("");
+                    toast.success("Goal added to the queue");
+                  });
+                else if (!badSettings) void call("run", { goal, ...opts });
+              }}
+              rows={3}
+            />
+            <div className="composer-bar">
+              <div className="pick-field">
+                Power
+                <PickMenu label="Power" value={power} options={POWER_OPTIONS} onPick={(v) => setSettings({ ...settings, power: v as Power })} />
+              </div>
+              <label>
+                Rounds
+                <input type="number" min={1} max={20} value={maxRounds} onChange={(e) => setSettings({ ...settings, maxRounds: Number(e.target.value) })} />
+              </label>
+              <label title="Stop the goal once agent calls have cost this much (USD). Empty: no limit.">
+                Max $
+                <input
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  placeholder="none"
+                  value={maxCost}
+                  onChange={(e) => setSettings({ ...settings, maxCost: e.target.value })}
+                />
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} /> Plan only
+              </label>
+              <span className="spacer" />
+              <button
+                disabled={!goal.trim()}
+                onClick={async () => {
+                  if (!(await call("add", { goal }))) return;
+                  setGoal("");
+                  toast.success("Goal added to the queue");
+                }}
+              >
+                <ListPlus size={15} strokeWidth={2} aria-hidden /> Add to queue
+              </button>
+              <button className="primary" disabled={busy || !goal.trim() || badSettings} onClick={() => call("run", { goal, ...opts })}>
+                <Play size={13} strokeWidth={2.5} fill="currentColor" aria-hidden /> Run now
+              </button>
+            </div>
+          </>
+        )}
         <details className="disclosure settings">
           <summary>
             Run settings
@@ -279,15 +450,6 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
             <SettingsPanel repo={repo} power={power} settings={settings} onChange={setSettings} busy={busy} />
           </div>
         </details>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-      </section>
-
-      <section className="card brief-card">
-        <BriefBox repo={repo} busy={busy} disabled={badSettings} proposal={session.proposal} call={call} opts={loopOpts} />
       </section>
 
       <div className="repo-grid">
@@ -303,7 +465,10 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
           ) : (
             <section className="card">
               <div className="card-head">
-                <h3>Last run{state.lastRun ? `: ${state.lastRun.goal.slice(0, 60)}` : ""}</h3>
+                <h3 className="title-with-icon">
+                  <History size={15} strokeWidth={2} aria-hidden />
+                  Last run{state.lastRun ? `: ${state.lastRun.goal.slice(0, 60)}` : ""}
+                </h3>
                 {state.lastRun?.status && (
                   <span className={`badge ${state.lastRun.status === "passed" ? "done" : state.lastRun.status === "running" ? "running" : "failed"}`}>
                     {state.lastRun.status}
@@ -344,34 +509,43 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
 
           <RunHistory repo={repo} busy={busy} canRun={!badSettings} onRunAgain={(savedGoal) => call("run", { goal: savedGoal, ...opts })} />
 
-          <section className="card output">
-            <div className="card-head">
-              <h3>Live output</h3>
-              {state.running && <span className="badge running">{state.running.label}</span>}
-              {state.queued && <span className="badge warn">waiting: {state.waitReason ?? "free slot"}</span>}
-              <span className="spacer" />
-              {state.running?.label === "queue loop" && (
-                <button title="Let the current goal finish, then stop the queue (pending goals stay pending)" onClick={() => call("stop-after")}>
-                  Stop after this goal
-                </button>
-              )}
-              <button className="danger" disabled={!state.running && !state.queued} onClick={() => call("stop")}>
-                {state.queued && !state.running ? "Cancel" : "Stop"}
-              </button>
-              <button className="ghost" onClick={() => call("clear-log")}>
-                Clear
-              </button>
-            </div>
-            <pre ref={logRef} className="log" tabIndex={0} aria-label="Live output">
+          <details className="card output" open={logOpen} onToggle={(e) => setLogOpen((e.target as HTMLDetailsElement).open)}>
+            <summary>
+              <h3 className="title-with-icon">
+                <SquareTerminal size={15} strokeWidth={2} aria-hidden />
+                Live output
+              </h3>
+              <span className="muted">{log.length ? `${log.length} lines` : "empty"}</span>
+              {state.running && <span className="badge running">live</span>}
+            </summary>
+            <pre
+              ref={logRef}
+              className="log"
+              tabIndex={0}
+              aria-label="Live output"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+              }}
+            >
               {log.join("\n") || "No output yet"}
             </pre>
-          </section>
+            <div className="row log-actions">
+              <span className="spacer" />
+              <button className="ghost" disabled={!log.length} onClick={() => call("clear-log")}>
+                <Eraser size={15} strokeWidth={2} aria-hidden /> Clear
+              </button>
+            </div>
+          </details>
         </div>
 
         <div className="col-side">
           <section className="card queue-card">
             <div className="card-head">
-              <h3>Queue</h3>
+              <h3 className="title-with-icon">
+                <ListOrdered size={15} strokeWidth={2} aria-hidden />
+                Queue
+              </h3>
               {state.queue.length > 0 && <span className="count">{state.queue.filter((i) => i.status === "pending").length} pending</span>}
             </div>
             <div className="queue-actions">
@@ -382,7 +556,7 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
                 title={dryRun ? "Untick Plan only to process the queue" : "Run the pending goals until the queue is empty"}
                 onClick={() => call("loop", { ...loopOpts, untilEmpty: true })}
               >
-                Process queue
+                <ListChecks size={15} strokeWidth={2} aria-hidden /> Process queue
               </button>
               <button
                 disabled={busy || dryRun || badSettings}
@@ -395,7 +569,7 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
                 }
                 onClick={() => call("loop", { ...loopOpts, intakeLabel: labelOk ? label.trim() : undefined })}
               >
-                Loop (watch)
+                <Repeat size={15} strokeWidth={2} aria-hidden /> Loop (watch)
               </button>
               <label title="A budget for all the goals the queue runs together (Process queue, Loop, Queue and start); it stops before the next goal once spent. Each goal's own Max $ still applies. Empty: no limit.">
                 Budget $
@@ -409,15 +583,18 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
                 />
               </label>
             </div>
-            <div className="queue-actions intake">
-              <label title="Open GitHub issues with this label become goals (needs gh, logged in). Anyone who can set the label can direct the agents, so use one only people you trust can set. Loop (watch) keeps pulling new ones in.">
-                Issues label
-                <input placeholder="e.g. orch" value={label} onChange={(e) => saveLabel(e.target.value)} />
-              </label>
-              <button disabled={!labelOk} title="Queue the open issues with this label (each once)" onClick={() => call("intake", { github: label.trim() })}>
-                Import issues
-              </button>
-            </div>
+            <details className="intake-box" open={!!label.trim() || undefined}>
+              <summary>GitHub issues</summary>
+              <div className="queue-actions intake">
+                <label title="Open GitHub issues with this label become goals (needs gh, logged in). Anyone who can set the label can direct the agents, so use one only people you trust can set. Loop (watch) keeps pulling new ones in.">
+                  Issues label
+                  <input placeholder="e.g. orch" value={label} onChange={(e) => saveLabel(e.target.value)} />
+                </label>
+                <button disabled={!labelOk} title="Queue the open issues with this label (each once)" onClick={() => call("intake", { github: label.trim() })}>
+                  Import issues
+                </button>
+              </div>
+            </details>
             {progress && (
               <div className="progress" title="The goals of the latest brief">
                 <div className="bar" aria-hidden>

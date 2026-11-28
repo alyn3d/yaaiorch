@@ -4,6 +4,8 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Pair } from "./Pair";
+// The UI font, bundled (OFL-1.1): no network, the same on every OS.
+import "@fontsource-variable/inter";
 import "./App.scss";
 
 // A phone opening the pairing link from the PC's QR code gets the pairing page; everything else is the app.
