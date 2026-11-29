@@ -119,6 +119,14 @@
         color: var(--text);
       }
 
+      .os-icon {
+        width: 17px;
+        height: 17px;
+        flex: none;
+      }
+      .os-icon[hidden] {
+        display: none;
+      }
       .button {
         display: inline-flex;
         min-height: 48px;
@@ -1687,6 +1695,7 @@
           </p>
           <div class="actions">
             <a class="button" id="download" href="https://github.com/alyn3d/yaaiorch/releases/latest">
+              <svg id="download-os" class="os-icon" viewBox="0 0 24 24" aria-hidden="true" hidden></svg>
               <span id="download-label">Get YAAIORCH</span> <span id="download-icon" aria-hidden="true">↗</span>
             </a>
             <a class="button secondary" href="https://github.com/alyn3d/yaaiorch/blob/main/README.md">
@@ -2528,6 +2537,14 @@
         const os = mobile ? null : /Win/i.test(platform) ? "windows" : /Mac/i.test(platform) ? "macos" : /Linux/i.test(platform) ? "linux" : null;
         if (!os) return;
         const NAMES = { windows: "Windows", macos: "macOS", linux: "Linux" };
+        // The OS's mark in front of "Download for …", drawn in the button's text color (24×24 paths, our own constants).
+        const OS_ICONS = {
+          windows: '<path fill="currentColor" d="M3 5.1 10.4 4v7.1H3zm8.4-1.2L21 2.5v8.6h-9.6zM3 12.9h7.4V20L3 18.9zm8.4 0H21v8.6l-9.6-1.4z"/>',
+          macos:
+            '<path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.8-3-.8c-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 6.9 1.2 9.2.8 1.1 1.7 2.3 2.9 2.3 1.2-.1 1.6-.8 3-.8s1.8.8 3 .7c1.2 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-.9-2.5-3.7zM14.1 5.9c.6-.8 1.1-1.8.9-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1.1.1 2.1-.5 2.8-1.3z"/>',
+          linux:
+            '<path fill="currentColor" fill-rule="evenodd" d="M12 2c-2.3 0-3.6 1.9-3.6 4.3 0 1.4.3 2.3-.7 3.7C6.5 11.7 5 13.6 5 16.3c0 .8.2 1.5.5 2.1-.9.4-1.5.9-1.5 1.5 0 1.2 2 1.7 3.6 1.8 1 .1 1.8-.3 2.3-.8.7.1 1.4.2 2.1.2s1.4-.1 2.1-.2c.5.5 1.3.9 2.3.8 1.6-.1 3.6-.6 3.6-1.8 0-.6-.6-1.1-1.5-1.5.3-.6.5-1.3.5-2.1 0-2.7-1.5-4.6-2.7-6.3-1-1.4-.7-2.3-.7-3.7C15.6 3.9 14.3 2 12 2zm-1.6 3.4a.9 1.1 0 1 0 0 2.2.9 1.1 0 0 0 0-2.2zm3.2 0a.9 1.1 0 1 0 0 2.2.9 1.1 0 0 0 0-2.2zM12 10.6c-1.9 0-3.4 2.2-3.4 5s1.5 4.4 3.4 4.4 3.4-1.6 3.4-4.4-1.5-5-3.4-5z"/>',
+        };
         // In order of preference; the first match is the button, the rest are listed under it.
         const KINDS = {
           windows: [/-setup\.exe$/i, /\.msi$/i],
@@ -2572,6 +2589,10 @@
             const [main, ...others] = files;
             el("download").href = main.url;
             el("download-label").textContent = `Download for ${NAMES[os]}`;
+            const icon = el("download-os");
+            icon.innerHTML = OS_ICONS[os];
+            // An <svg> has no `hidden` property (only HTML elements do): drop the attribute itself.
+            icon.removeAttribute("hidden");
             el("download-icon").textContent = "↓";
             const version = document.createElement("strong");
             version.className = "release-tag";
