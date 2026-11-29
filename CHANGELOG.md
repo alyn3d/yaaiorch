@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-11-29
+
 ### Added
 
 - Desktop app: a tray icon (click to show the window; **Show** and **Quit** in its menu). Closing the window or quitting while runs are active or starts are queued asks first: **Keep running in tray** (the window hides, the runs go on) or **Stop runs and quit**.
@@ -625,7 +627,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/alyn3d/yaaiorch/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/alyn3d/yaaiorch/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/alyn3d/yaaiorch/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/alyn3d/yaaiorch/compare/v0.6.7...v0.7.0
