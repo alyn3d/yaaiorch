@@ -4,12 +4,15 @@
 import { useState } from "react";
 import { isTauri } from "./transport";
 import { Markdown } from "./AgentText";
-import { checkForUpdates, downloadAndInstallUpdate, isUpdateInProgress, type UpdateInfo, type UpdateProgress } from "./updater";
+import { checkForUpdates, downloadAndInstallUpdate, getPendingUpdate, isUpdateInProgress, type UpdateInfo, type UpdateProgress } from "./updater";
 
 /** App updates (desktop only), shown in the About dialog. `busy`: a run is active, so installing (which restarts the app) waits. */
 export function UpdatePanel({ busy }: { busy: boolean }) {
-  const [status, setStatus] = useState<"idle" | "checking" | "up-to-date" | "available" | "downloading" | "installing" | "error">("idle");
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  // The app checks at start (the sidebar's Update available): an update found then shows here at once.
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(getPendingUpdate);
+  const [status, setStatus] = useState<"idle" | "checking" | "up-to-date" | "available" | "downloading" | "installing" | "error">(() =>
+    getPendingUpdate() ? "available" : "idle",
+  );
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [error, setError] = useState<string>("");
 

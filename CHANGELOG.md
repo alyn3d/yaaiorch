@@ -5,6 +5,10 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Fixed
+
+- About shows the update the app found at start (the sidebar's **Update available**) right away, with its notes and **Install**, instead of asking you to check again.
+
 ## [0.7.1] - 2026-11-29
 
 ### Changed
