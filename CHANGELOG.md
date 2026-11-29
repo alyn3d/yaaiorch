@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-11-29
+
 ### Fixed
 
 - About shows the update the app found at start (the sidebar's **Update available**) right away, with its notes and **Install**, instead of asking you to check again.
@@ -609,7 +611,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/alyn3d/yaaiorch/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/alyn3d/yaaiorch/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/alyn3d/yaaiorch/compare/v0.6.7...v0.7.0
 [0.6.7]: https://github.com/alyn3d/yaaiorch/compare/v0.6.6...v0.6.7
