@@ -861,6 +861,136 @@ describe("brief progress (orch-ui/src/progress.ts)", () => {
   });
 });
 
+describe("finding help (orch-ui/src/findingHelp.ts)", () => {
+  let h;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    h = (await tsImport(pathToFileURL(join(root, "orch-ui", "src", "findingHelp.ts")).href, import.meta.url)).findingHelp;
+  });
+  test("every finding orch doctor can report has help, with a heading line", () => {
+    const src = readFileSync(join(root, "orch.ts"), "utf8");
+    const from = src.indexOf("function doctor(");
+    const to = src.indexOf("\n}\n", src.indexOf("function ghFinding("));
+    const names = [...new Set([...src.slice(from, to).matchAll(/name: "([^"]+)"/g)].map((m) => m[1]))];
+    assert.ok(names.includes("checks") && names.includes("gh"), `found: ${names}`);
+    for (const name of names) {
+      for (const level of ["warn", "fail"]) {
+        const detail = name === "repo" ? "uncommitted changes (3)" : "x";
+        const help = h({ name, level, detail });
+        assert.ok(help && help.includes("\n"), `${name} (${level}) has no help`);
+      }
+    }
+  });
+  test("the repo finding explains its own case; ok and unknown findings get none", () => {
+    assert.match(h({ name: "repo", level: "warn", detail: "not a git repo: no checkpoints" }), /^This folder is not a Git repository/);
+    assert.match(h({ name: "repo", level: "fail", detail: "git repo has no commits" }), /^The repository has no commits/);
+    assert.match(h({ name: "checks", level: "warn", detail: "none found; QA can only read the code" }), /^No automatic checks found\n.*package\.json/);
+    assert.equal(h({ name: "checks", level: "ok", detail: "test" }), null);
+    assert.equal(h({ name: "something new", level: "warn", detail: "" }), null);
+  });
+});
+
+describe("finding fixes (orch-ui/src/findingHelp.ts)", () => {
+  let h;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    h = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "findingHelp.ts")).href, import.meta.url);
+  });
+  test("each fix kind, and none for the user's own changes", () => {
+    const fix = (name, level, detail = "") => h.findingFix({ name, level, detail });
+    assert.equal(fix("claude login", "fail")?.kind, "login");
+    assert.equal(fix("claude login", "warn"), null, "unknown status: nothing to click");
+    assert.equal(fix("repo", "warn", "not a git repo: no checkpoints")?.kind, "init-git");
+    assert.equal(fix("repo", "fail", "git repo has no commits; make an initial commit")?.kind, "init-git");
+    assert.equal(fix("repo", "fail", "uncommitted changes (3); commit, stash"), null);
+    assert.equal(fix("checks", "warn", "none found")?.kind, "checks");
+    assert.equal(fix("claude", "fail")?.kind, "link");
+    assert.equal(fix("gh", "warn", "GitHub CLI not found; ...")?.kind, "link");
+    assert.equal(fix("gh", "warn", 'GitHub CLI not logged in; run "gh auth login"'), null);
+    assert.equal(fix("checks", "ok", "test"), null);
+    assert.match(h.CHECKS_GOAL, /test/);
+  });
+});
+
+describe("failure help (orch-ui/src/failureHelp.ts)", () => {
+  let f;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    f = (await tsImport(pathToFileURL(join(root, "orch-ui", "src", "failureHelp.ts")).href, import.meta.url)).failureHelp;
+  });
+  const round = (extra = {}) => ({ round: 1, architect: "done", summary: "", tasks: [], failures: [], ...extra });
+  const run = (extra = {}) => ({ status: "failed", rounds: [round()], maxRounds: 3, ...extra });
+  test("nothing for a run that passed or still runs", () => {
+    assert.equal(f(run({ status: "passed" })), null);
+    assert.equal(f(run({ status: "running" })), null);
+  });
+  test("errors: budget, usage limit, timeout, dirty tree, stopped, other", () => {
+    assert.match(f(run({ error: "budget of $1.00 used up ($1.02 spent)" })).title, /budget/);
+    assert.match(f(run({ error: "You've hit your limit · resets 5pm" })).title, /usage limit/);
+    assert.match(f(run({ error: "fe timed out after 30 min" })).title, /too long/);
+    assert.match(f(run({ error: "working tree has uncommitted changes; commit or stash them first" })).title, /uncommitted/);
+    assert.match(f(run({ error: "Stopped before the goal finished" })).title, /stopped/);
+    assert.match(f(run({ error: "spawn claude ENOENT" })).title, /error/);
+  });
+  test("no error: stuck, out of rounds, with what the last round shows", () => {
+    const stuck = f(run({ rounds: [round(), round({ round: 2, note: "No progress again (same failures): stopped the goal." })] }));
+    assert.match(stuck.title, /stuck/);
+    const out = f(
+      run({
+        maxRounds: 2,
+        rounds: [
+          round(),
+          round({
+            round: 2,
+            checks: [{ name: "test", command: "npm test", ok: false, code: 1, ms: 1 }],
+            tasks: [{ agent: "fe", status: "PHANTOM" }],
+          }),
+        ],
+      }),
+    );
+    assert.match(out.title, /rounds/);
+    assert.ok(out.tips.some((t) => /check/.test(t)) && out.tips.some((t) => /changed no file/.test(t)), out.tips.join(" | "));
+    assert.equal(f(run({ maxRounds: 5 })).title, "The goal did not pass");
+  });
+});
+
+describe("desktop status (orch-ui/src/desktopStatus.ts)", () => {
+  let d;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    d = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "desktopStatus.ts")).href, import.meta.url);
+  });
+  const now = 1_000_000;
+  const s = (state, run = null) => ({ state: { repo: "/r", running: null, queue: [], lastRun: null, ...state }, log: [], run });
+  const live = { pid: 1, label: "run", startedAt: 0 };
+  const run = (extra = {}) => ({ status: "running", rounds: [], maxRounds: 3, cost: 0, ...extra });
+  test("idle: the plain title, no bar, nothing to stop", () => {
+    const r = d.desktopStatus({ a: s({}) }, ["a"], now);
+    assert.equal(r.title, d.APP_TITLE);
+    assert.deepEqual(r.progress, { state: "none" });
+    assert.equal(d.wouldStopWork(r), false);
+  });
+  test("running, waiting for you, queued", () => {
+    const sessions = {
+      a: s({ running: live }, run()),
+      b: s({ running: live }, run({ approval: { round: 1, summary: "", tasks: [] } })),
+      c: s({ queued: true }),
+      gone: undefined,
+    };
+    const r = d.desktopStatus(sessions, ["a", "b", "c", "gone"], now);
+    assert.equal(r.title, "YAAIORCH · 2 running · 1 needs you · 1 queued");
+    assert.equal(r.progress.state, "paused", "a run waiting for the user shows a paused bar");
+    assert.equal(d.wouldStopWork(r), true);
+    assert.equal(d.wouldStopWork(d.desktopStatus({ c: sessions.c }, ["c"], now)), true, "a queued start counts too");
+  });
+  test("a run with no round yet is indeterminate; every run on a usage limit pauses the bar", () => {
+    assert.deepEqual(d.desktopStatus({ a: s({ running: live }, run()) }, ["a"], now).progress, { state: "indeterminate" });
+    const limited = d.desktopStatus({ a: s({ running: live }, run({ waitingUntil: now + 1 })) }, ["a"], now);
+    assert.equal(limited.limited, 1);
+    assert.equal(limited.progress.state, "paused");
+  });
+});
+
 describe("usage-limit waits (orch-ui/src/repoStatus.ts)", () => {
   let r;
   before(async () => {

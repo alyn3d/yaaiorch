@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CircleHelp } from "lucide-react";
 import { PickMenu } from "./PickMenu";
+import { CHECKS_GOAL, findingFix, findingHelp } from "./findingHelp";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { openExternal } from "./links";
 import { pluginOpts } from "./Plugins";
-import type { Power, Profile, RunView } from "./types";
+import type { Finding, Power, Profile, RunView } from "./types";
 import { DiffViewer, RunPanel, TokenCount } from "./RunView";
 import { BriefBox } from "./Brief";
 import { OpenIn } from "./OpenIn";
@@ -173,7 +177,45 @@ export const RepoView = memo(function RepoView({
 
   // A group run holds this repo (its events show here): its own starts are refused until the group is done.
   const busy = !!state.running || !!state.queued || !!state.inGroup;
-  const findings = useFindings(repo, busy, settings.pr);
+  /** Bumped after a finding's fix, so the doctor runs again and the fixed finding goes away. */
+  const [recheck, setRecheck] = useState(0);
+  const findings = useFindings(repo, busy, settings.pr, recheck);
+  const [confirmInitGit, setConfirmInitGit] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const fix = async (action: () => Promise<unknown>, done: string) => {
+    setFixing(true);
+    try {
+      await action();
+      toast.success(done);
+      setRecheck((n) => n + 1);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setFixing(false);
+    }
+  };
+  /** A finding's one-click fix (findingFix). Logging in, Git and install pages are for the PC only. */
+  const fixButton = (f: Finding) => {
+    const x = findingFix(f);
+    if (!x || (x.kind !== "checks" && !onAccounts)) return null;
+    if (x.kind === "link")
+      return (
+        <a className="finding-fix" href={x.url} target="_blank" rel="noreferrer" onClick={(e) => openExternal(e, x.url)}>
+          {x.label}
+        </a>
+      );
+    const run =
+      x.kind === "login"
+        ? () => fix(() => transport.profileLogin(state.profile ?? null), "A login window opened: finish there, then this check clears.")
+        : x.kind === "init-git"
+          ? () => setConfirmInitGit(true)
+          : () => fix(() => transport.call("add", { repo, goal: CHECKS_GOAL }), "Added a goal to the queue that sets up checks: run it from the queue.");
+    return (
+      <button className="ghost finding-fix" disabled={fixing || busy} onClick={() => void run()}>
+        {x.label}
+      </button>
+    );
+  };
   // An empty or out-of-range field must not reach orch.ts as 0 or NaN.
   const cap = Number(maxCost);
   const models = modelSpec(settings);
@@ -340,13 +382,40 @@ export const RepoView = memo(function RepoView({
       {problems.length > 0 && (
         <section className="callout warn">
           <div className="callout-text">
-            {problems.map((f) => (
-              <p key={f.name} className={`finding ${f.level}`}>
-                <span className={`badge ${f.level === "fail" ? "failed" : "warn"}`}>{f.level}</span> <strong>{f.name}</strong> {f.detail}
-              </p>
-            ))}
+            {problems.map((f) => {
+              // What it means and what to do, for someone who does not know the terms yet.
+              const help = findingHelp(f);
+              return (
+                <p key={f.name} className={`finding ${f.level}`}>
+                  <span className={`badge ${f.level === "fail" ? "failed" : "warn"}`}>{f.level}</span> <strong>{f.name}</strong> {f.detail}
+                  {/* The title sits on the icon, so the tooltip opens next to it rather than over the middle of the row. */}
+                  {help && (
+                    <span className="finding-help" title={help} role="img" aria-label={help}>
+                      <CircleHelp size={14} aria-hidden />
+                    </span>
+                  )}
+                  {fixButton(f)}
+                </p>
+              );
+            })}
           </div>
         </section>
+      )}
+      {confirmInitGit && (
+        <ConfirmDialog
+          title="Initialize Git here?"
+          confirmLabel="Initialize Git"
+          onCancel={() => setConfirmInitGit(false)}
+          onConfirm={() => {
+            setConfirmInitGit(false);
+            void fix(() => transport.initGit(repo), "Git initialized: the folder's files are in a first commit.");
+          }}
+        >
+          <p className="muted">
+            Makes this folder a Git repository and commits the files in it as they are now, so runs get checkpoints and Roll back. A .gitignore that leaves out
+            node_modules, build output and .env is added if there is none. Secrets and files over 5 MB are refused, and nothing is pushed anywhere.
+          </p>
+        </ConfirmDialog>
       )}
 
       {state.inGroup && (
@@ -434,15 +503,22 @@ export const RepoView = memo(function RepoView({
               rows={3}
             />
             <div className="composer-bar">
-              <div className="pick-field">
+              <div
+                className="pick-field"
+                title={`Power\nHow strong (and costly) the models are. economy is cheapest and fine for small, clear goals; heavy and max use Opus for planning and QA, for big or tricky ones. A stuck goal moves up a tier by itself.`}
+              >
                 Power
                 <PickMenu label="Power" value={power} options={POWER_OPTIONS} onPick={(v) => setSettings({ ...settings, power: v as Power })} />
               </div>
-              <label>
+              <label
+                title={`Rounds\nA round plans, builds and checks the work. When the checks or QA fail, the next round fixes what failed. The goal stops as failed after this many rounds; most goals pass in one or two.`}
+              >
                 Rounds
                 <input type="number" min={1} max={20} value={maxRounds} onChange={(e) => setSettings({ ...settings, maxRounds: Number(e.target.value) })} />
               </label>
-              <label title="Stop the goal once agent calls have cost this much (USD). Empty: no limit.">
+              <label
+                title={`Max $\nA spending limit for this goal: it stops once its agent calls have cost this much (USD). Empty: no limit, only the daily budget and usage caps apply.`}
+              >
                 Max $
                 <input
                   type="number"
@@ -453,12 +529,16 @@ export const RepoView = memo(function RepoView({
                   onChange={(e) => setSettings({ ...settings, maxCost: e.target.value })}
                 />
               </label>
-              <label className="check">
+              <label
+                className="check"
+                title={`Plan only\nThe architect plans the goal and stops: you see the tasks and files it would change, nothing is built and no file changes. Cheap way to check a goal is understood.`}
+              >
                 <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} /> Plan only
               </label>
               <span className="spacer" />
               <button
                 disabled={!goal.trim()}
+                title={`Add to queue\nSave the goal for later. Process queue runs the queued goals one after another; Loop (watch) also waits for new ones.`}
                 onClick={async () => {
                   if (!(await call("add", { goal }))) return;
                   setGoal("");
@@ -467,14 +547,21 @@ export const RepoView = memo(function RepoView({
               >
                 <ListPlus size={15} strokeWidth={2} aria-hidden /> Add to queue
               </button>
-              <button className="primary" disabled={busy || !goal.trim() || badSettings} onClick={() => call("run", { goal, ...opts })}>
+              <button
+                className="primary"
+                disabled={busy || !goal.trim() || badSettings}
+                title={`Run now\nStart this goal right away (Ctrl+Enter). A checkpoint is saved first, so Roll back can undo everything it changes.`}
+                onClick={() => call("run", { goal, ...opts })}
+              >
                 <Play size={13} strokeWidth={2.5} fill="currentColor" aria-hidden /> Run now
               </button>
             </div>
           </>
         )}
         <details className="disclosure settings">
-          <summary>
+          <summary
+            title={`Run settings\nHow runs work in this repo: the first fast attempt, reviews, branches and pull requests, commands agents may run, browser checks, models. The defaults suit most repos.`}
+          >
             Run settings
             <span className="summary-meta">{enabled.length ? enabled.join(" · ") : "defaults"}</span>
             {badSettings && <span className="badge failed">check models</span>}
@@ -580,7 +667,11 @@ export const RepoView = memo(function RepoView({
               <button
                 className="primary"
                 disabled={busy || dryRun || badSettings}
-                title={dryRun ? "Untick Plan only to process the queue" : "Run the pending goals until the queue is empty"}
+                title={
+                  dryRun
+                    ? "Untick Plan only to process the queue"
+                    : `Process queue\nRun the pending goals one after another, in order, until the queue is empty; then stop.`
+                }
                 onClick={() => call("loop", { ...loopOpts, untilEmpty: true })}
               >
                 <ListChecks size={15} strokeWidth={2} aria-hidden /> Process queue
@@ -592,7 +683,7 @@ export const RepoView = memo(function RepoView({
                     ? "Untick Plan only to process the queue"
                     : labelOk
                       ? `Keeps running, and pulls new issues labelled "${label.trim()}" in`
-                      : "Keeps running and picks up new goals"
+                      : `Loop (watch)\nLike Process queue, but keeps running when the queue is empty and starts goals added later. Stop it with Stop.`
                 }
                 onClick={() => call("loop", { ...loopOpts, intakeLabel: labelOk ? label.trim() : undefined })}
               >

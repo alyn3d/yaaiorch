@@ -3,7 +3,9 @@
 
 // Desktop notifications: the Tauri notification plugin in the desktop app, the browser's Notification API in
 // browser mode. Off until the user turns them on (the browser asks for permission then).
-import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import type { PluginListener } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isPermissionGranted, onAction, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { isTauri } from "./transport";
 
 const KEY = "yaaiorch.notify";
@@ -34,13 +36,61 @@ export async function setNotifyOn(on: boolean): Promise<boolean> {
   return ok;
 }
 
-/** Show one, if they are on and the window is not what the user is looking at. */
-export async function notify(n: { title: string; body: string }) {
+/** What a click on a notification opens: the repo (or group) it is about, and the event that raised it. */
+export type NotifyTarget = { repo: string; event: string };
+
+let onClick: ((t: NotifyTarget) => void) | null = null;
+
+const isTarget = (x: unknown): x is NotifyTarget => !!x && typeof (x as NotifyTarget).repo === "string" && typeof (x as NotifyTarget).event === "string";
+
+/** The window to the front, also out of the tray (desktop) or from another tab (browser). */
+async function bringToFront() {
+  if (!isTauri) return window.focus();
+  const win = getCurrentWindow();
+  await win.show();
+  await win.unminimize();
+  await win.setFocus();
+}
+
+/**
+ * A click on a notification brings the window to the front and calls `cb` with what it is about. Desktop: the plugin
+ * reports a click only while a listener exists, and on Windows only while the toast is on screen (not from the Action
+ * Center). Returns the function that removes it.
+ */
+export function onNotificationClick(cb: (t: NotifyTarget) => void): () => void {
+  onClick = cb;
+  let listener: PluginListener | undefined;
+  let gone = false;
+  if (isTauri)
+    void onAction((e) => {
+      void bringToFront().catch(() => {});
+      const extra = e.notification?.extra;
+      if (isTarget(extra)) onClick?.(extra);
+    }).then(
+      (l) => (gone ? void l.unregister() : (listener = l)),
+      () => {},
+    );
+  return () => {
+    gone = true;
+    if (onClick === cb) onClick = null;
+    void listener?.unregister();
+  };
+}
+
+/** Show one, if they are on and the window is not what the user is looking at; a click opens `target`. */
+export async function notify(n: { title: string; body: string }, target?: NotifyTarget) {
   if (!notifyOn() || (!document.hidden && document.hasFocus())) return;
   try {
     if (!(await permitted(false))) return;
-    if (isTauri) sendNotification(n);
-    else new Notification(n.title, { body: n.body, icon: "/logo-64.png" });
+    if (isTauri) sendNotification({ ...n, ...(target ? { extra: target } : {}) });
+    else {
+      const shown = new Notification(n.title, { body: n.body, icon: "/logo-64.png" });
+      shown.onclick = () => {
+        void bringToFront();
+        shown.close();
+        if (target) onClick?.(target);
+      };
+    }
   } catch {
     /* a notification is never worth an error */
   }

@@ -36,6 +36,7 @@ The desktop app ships its own Node.js as a Tauri sidecar (`bundle.externalBin: [
     orch account [--json] [--login]  who claude is logged in as (CLAUDE_CONFIG_DIR, else ~/.claude); --login opens a terminal running claude auth login
     orch rollback [BRANCH]  reset to the latest (or given) checkpoint; discarded work kept on orchestrator/discarded-*
     orch prune [--older-than DAYS]  delete orchestrator/* branches older than DAYS (14)
+    orch init-git           make this folder a Git repository with a first commit of its files
     orch group add|list|remove|run|stop|rollback  one goal across a backend and a frontend repo (see Repo groups)
 
 Options: `--max-rounds N` (5), `--power max|heavy|balanced|economy` (heavy), `--max-cost USD` (per goal, none by default), `--agent-timeout MIN` (30), `--poll S` (15), `--until-empty`, `--dry-run`, `--worktrees` (isolate parallel build tasks; config `worktrees: true`; `--no-worktrees` overrides it). Worktrees require Git. It runs in the target repo (current working directory). Errors print one line; set `ORCH_DEBUG=1` for stack traces.

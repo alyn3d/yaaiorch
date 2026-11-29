@@ -746,11 +746,45 @@ button {
 }
 .finding {
   display: flex;
-  align-items: baseline;
+  // Centred, not by baseline: the badge, the text, the help icon and a fix button share one line height.
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-height: 26px;
   &.fail strong {
     color: var(--bad);
+  }
+  // The help icon explains the finding on hover (findingHelp.ts); the tooltip opens at the icon.
+  .finding-help {
+    flex: none;
+    display: inline-flex;
+    padding: 2px;
+    margin: -2px;
+    color: var(--muted);
+    cursor: help;
+    transition: color 0.15s;
+    &:hover {
+      color: var(--text);
+    }
+  }
+  // Its one-click fix (findingFix), at the end of the row, no taller than the line.
+  .finding-fix {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    height: 26px;
+    min-height: 0;
+    padding: 0 10px;
+    font-size: 12.5px;
+    line-height: 1;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  a.finding-fix:hover {
+    background: var(--surface-3);
   }
 }
 
@@ -1499,6 +1533,31 @@ button {
   }
   > p {
     margin-top: 6px;
+    color: var(--text-2);
+  }
+}
+// Under a failed run: what the failure means and what to try (failureHelp.ts).
+.failure-help {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  > strong {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    svg {
+      color: var(--warn);
+      flex: none;
+    }
+  }
+  > p {
+    margin: 4px 0 0;
+    color: var(--text-2);
+  }
+  ul {
+    margin: 6px 0 0;
+    padding-left: 20px;
     color: var(--text-2);
   }
 }

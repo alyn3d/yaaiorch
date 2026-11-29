@@ -82,6 +82,8 @@ export interface Transport {
   profileStatus(): Promise<AccountStatus[]>;
   /** Open a terminal window on the PC running `claude auth login` for a profile (null: the default folder). */
   profileLogin(profile: string | null): Promise<void>;
+  /** Make the repo folder a Git repository with a first commit (the doctor finding's Initialize Git). */
+  initGit(repo: string): Promise<void>;
   /** First-run checks (`orch doctor`) for one repo; `pr`: the repo opens pull requests (`--pr`). */
   doctor(repo: string, pr?: boolean): Promise<Finding[]>;
   browserSetup(repo: string): Promise<BrowserSetup>;
@@ -312,6 +314,7 @@ const web: Transport = {
   setRepoProfile: (repo, profile) => post("repo-profile", { repo, profile }),
   profileStatus: () => post("profile-status", {}),
   profileLogin: (profile) => post("profile-login", { profile }),
+  initGit: (repo) => post("init-git", { repo }),
   remoteEnable: (on) => post("remote/enable", { on }),
   remotePairLink: () => post("remote/pair-code", {}),
   remoteDecide: (id, allow, role) => post("remote/decide", { id, allow, role }),

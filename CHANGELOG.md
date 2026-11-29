@@ -5,6 +5,20 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Added
+
+- Desktop app: a tray icon (click to show the window; **Show** and **Quit** in its menu). Closing the window or quitting while runs are active or starts are queued asks first: **Keep running in tray** (the window hides, the runs go on) or **Stop runs and quit**.
+- Desktop app: the window title says what runs and what waits for you ("YAAIORCH · 2 running · 1 needs you"), the same text is the tray tooltip, the taskbar icon shows the live round's progress (paused when a run waits for you or for the usage limit), and the taskbar flashes when a run starts waiting for you.
+- A click on a notification opens what it is about: the window comes to the front (out of the tray too) on that repo or group, or on Agent M for a command waiting for approval. Desktop and browser mode; on Windows while the notification is on screen (not from the Action Center).
+- The first-run checks above a repo explain themselves: hover the help icon after a finding for what it means for a run and what to do in the app, e.g. what "checks: none found" means and how to add some.
+- One-click fixes next to those findings: **Log in** (Claude not logged in), **Initialize Git** (not a Git repository, or no commits yet: `orch init-git` makes one with a first commit, adding a .gitignore when there is none), **Set up checks** (queues a goal that adds tests and the stack's other checks) and **Install** links for missing tools. Uncommitted changes get none: they are your work.
+- A failed goal says why in plain words and what to try next: out of budget, the usage limit, an agent that took too long, uncommitted changes, stopped, stuck, out of rounds, with what the last round shows (a failing check, an agent that changed nothing, a rejected review).
+- Tooltips on the goal box and queue controls (Power, Rounds, Max $, Plan only, Add to queue, Run now, Run settings, Process queue, Loop) say what each does.
+
+### Changed
+
+- Desktop app: launching it again brings the open window to the front instead of starting a second app and server; the window keeps its size, position and maximized state between launches; the native title bar is dark; a release build has no browser context menu (Back, Reload, Inspect) outside text fields and selections, and F5 / Ctrl+R no longer reload the page mid-run.
+
 ## [0.7.2] - 2026-11-29
 
 ### Fixed

@@ -123,7 +123,7 @@ export function useOrch() {
         onEvent: (repo, e) => {
           if ((e.type === "goal_start" || e.type === "group_start") && typeof e.goal === "string") goals.current.set(repo, e.goal);
           const n = notificationFor(baseName(repo), goals.current.get(repo), e);
-          if (n) void notify(n);
+          if (n) void notify(n, { repo, event: e.type });
           const proposal = proposalOf(e);
           setSessions((all) => (all[repo] ? { ...all, [repo]: { ...all[repo], run: reduce(all[repo].run, e), ...(proposal ? { proposal } : {}) } } : all));
         },
@@ -172,8 +172,8 @@ export function useOrch() {
   };
 }
 
-/** Doctor findings for one repo: on open, whenever its process ends, and when its pull request switch changes. */
-export function useFindings(repo: string, busy: boolean, pr = false) {
+/** Doctor findings for one repo: on open, whenever its process ends, when its pull request switch changes, and on `recheck` (after a fix). */
+export function useFindings(repo: string, busy: boolean, pr = false, recheck = 0) {
   const [findings, setFindings] = useState<Finding[]>([]);
   useEffect(() => {
     if (busy) return;
@@ -185,6 +185,6 @@ export function useFindings(repo: string, busy: boolean, pr = false) {
     return () => {
       live = false;
     };
-  }, [repo, busy, pr]);
+  }, [repo, busy, pr, recheck]);
   return findings;
 }

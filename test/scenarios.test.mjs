@@ -2882,6 +2882,29 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     assert.deepEqual(branches(dir, "feature/*"), ["feature/mine"]);
   });
 
+  test("init-git makes a plain folder a repository with a first commit, once", () => {
+    const dir = repo({ git: false });
+    writeFileSync(join(dir, "app.js"), "console.log(1);\n");
+    mkdirSync(join(dir, "node_modules", "x"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", "x", "index.js"), "module.exports = 1;\n");
+    writeFileSync(join(dir, ".env"), "TOKEN=abc\n");
+    const r = orch(dir, ["init-git"]);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(git(dir, "rev-parse", "--abbrev-ref", "HEAD"), "main");
+    const files = git(dir, "ls-files").split("\n").sort();
+    assert.deepEqual(files, [".gitignore", "app.js"], "node_modules and .env stay out through the added .gitignore");
+    const doctor = JSON.parse(
+      orch(dir, ["doctor", "--json"], { GH_BIN: join(dir, "no-such-gh") })
+        .out.trim()
+        .split(/\r?\n/)
+        .at(-1),
+    );
+    assert.equal(doctor.find((f) => f.name === "repo")?.level, "ok", JSON.stringify(doctor));
+    const again = orch(dir, ["init-git"]);
+    assert.notEqual(again.code, 0);
+    assert.match(again.out, /already has commits/);
+  });
+
   test("doctor: clean repo passes, dirty repo fails", () => {
     const dir = repo();
     // No gh here: an installed GitHub CLI would add its own line.

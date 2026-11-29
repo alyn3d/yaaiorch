@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { Popover } from "./Popover";
-import { notifyOn as notifyOnSaved, setNotifyOn } from "./notify";
+import { notifyOn as notifyOnSaved, onNotificationClick, setNotifyOn } from "./notify";
 import { useOrch } from "./useOrch";
 import { RepoView } from "./RepoView";
 import { isTauri, transport } from "./transport";
@@ -44,6 +44,8 @@ import type { GroupConfig } from "./types";
 import { Splash } from "./Splash";
 import { PairRequests, RemoteAccess } from "./RemoteAccess";
 import { AccountsPage } from "./Accounts";
+import { desktopStatus } from "./desktopStatus";
+import { useDesktopStatus, useQuitGuard } from "./desktop";
 
 const ACTIVE_KEY = "yaaiorch.activeRepo";
 /** The overview tab's key; never a repo path. */
@@ -173,6 +175,8 @@ export function App() {
             : order.includes(active) || groups.includes(active) || (active === OVERVIEW && showOverview)
               ? active
               : (order[0] ?? "");
+  // A click on a notification opens what it is about: Agent M's page for a command, else the repo or group.
+  useEffect(() => onNotificationClick((t) => setActive(t.event === "command_wait" ? AGENT_M : t.repo)), []);
   useEffect(() => {
     if (!savedGroup) return;
     const dir = groups.find((g) => sessions[g]?.state.group?.name === savedGroup);
@@ -218,6 +222,10 @@ export function App() {
   // A group run takes a parallel slot like a repo's run.
   const running = [...order, ...groups].filter((r) => sessions[r]?.state.running).length;
   const waiting = [...order, ...groups].filter((r) => sessions[r]?.state.queued).length;
+  /** The desktop app's title, taskbar and tray, and the question when closing it would stop work. */
+  const desktop = desktopStatus(sessions, [...order, ...groups]);
+  useDesktopStatus(desktop);
+  const quitGuard = useQuitGuard(desktop);
 
   const guard = async (fn: () => Promise<unknown>) => {
     try {
@@ -589,6 +597,21 @@ export function App() {
             >
               <p className="muted">
                 Its tab closes; the folder, its queue and its history stay as they are. Open it again any time with <b>Open repo</b>.
+              </p>
+            </ConfirmDialog>
+          )}
+          {quitGuard.asking && (
+            <ConfirmDialog
+              title="Quit YAAIORCH?"
+              confirmLabel="Stop runs and quit"
+              danger
+              onCancel={quitGuard.cancel}
+              onConfirm={quitGuard.quit}
+              secondary={{ label: "Keep running in tray", onClick: quitGuard.keepRunning }}
+            >
+              <p className="muted">
+                {[desktop.running && `${desktop.running} running`, desktop.queued && `${desktop.queued} waiting to start`].filter(Boolean).join(", ")}. Quitting
+                stops them now. Or keep them running with the window hidden: the tray icon brings it back.
               </p>
             </ConfirmDialog>
           )}

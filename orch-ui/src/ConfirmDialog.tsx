@@ -11,6 +11,7 @@ export function ConfirmDialog({
   danger,
   onConfirm,
   onCancel,
+  secondary,
 }: {
   title: string;
   children: ReactNode;
@@ -18,6 +19,8 @@ export function ConfirmDialog({
   danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** A third choice between Cancel and the confirm button. */
+  secondary?: { label: string; onClick: () => void };
 }) {
   return (
     <div
@@ -40,6 +43,7 @@ export function ConfirmDialog({
         <div className="row confirm-actions">
           <span className="spacer" />
           <button onClick={onCancel}>Cancel</button>
+          {secondary && <button onClick={secondary.onClick}>{secondary.label}</button>}
           <button className={danger ? "danger" : "primary"} autoFocus onClick={onConfirm}>
             {confirmLabel}
           </button>

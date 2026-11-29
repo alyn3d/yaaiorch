@@ -126,6 +126,7 @@ const USAGE = `YAAIORCH (Yet Another AI Orchestrator) CLI. Run from the target r
   orch rollback [BRANCH]  reset to the latest (or given) checkpoint; discarded work is kept
                         on an orchestrator/discarded-* branch
   orch prune [--older-than DAYS]  delete orchestrator/* branches older than DAYS (14)
+  orch init-git           make this folder a Git repository with a first commit of its files
   orch group add NAME --repo PATH:backend --repo PATH:frontend [--serve-command CMD] [--serve-url URL]
                   [--base-url URL] [--env NAME=VALUE]   define a repo group (one backend, one frontend; the serve
                   options belong to the backend, --env to the frontend, "{backend}" = the backend's URL)
@@ -4899,6 +4900,22 @@ function connectRemote(url: string) {
     );
 }
 
+/**
+ * `orch init-git` (the UI's **Initialize Git** fix): make the folder a Git repository with a first commit of what is in
+ * it, so runs get checkpoints and rollback. Adds the new-project .gitignore when there is none (no node_modules or .env
+ * in the first commit); commitAll still refuses secrets and large files. Refuses a repository that already has commits.
+ */
+function initGit() {
+  if (cli("git", ["--version"]).status !== 0) throw new Error("git not found; install Git first");
+  if (!isGitRepo()) {
+    git("init", "-q");
+    git("symbolic-ref", "HEAD", "refs/heads/main");
+  } else if (hasCommits()) throw new Error("this repository already has commits");
+  if (!existsSync(".gitignore")) writeFileSync(".gitignore", NEW_GITIGNORE);
+  commitAll("Initial commit");
+  console.log(`initialized: ${git("rev-parse", "--short", "HEAD")} on ${git("rev-parse", "--abbrev-ref", "HEAD")}`);
+}
+
 async function newProject(dir: string, spec: string, o: Opts, setup: string | undefined, start: boolean, poll: number, remote?: string) {
   if (!spec.trim()) throw new Error('usage: orch new DIR "<spec>"  (or --spec-file FILE)');
   if (remote !== undefined) remote = checkRemote(remote);
@@ -6909,6 +6926,9 @@ async function main() {
     case "rollback":
       acquireRunLock("rollback");
       return rollback(rest[0]);
+    case "init-git":
+      acquireRunLock("init-git");
+      return initGit();
     case "prune": {
       const days = Number(values["older-than"]);
       if (!(days >= 0)) throw new Error(`--older-than must be a number of days, got "${values["older-than"]}"`);

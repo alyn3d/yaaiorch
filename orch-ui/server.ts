@@ -1397,6 +1397,12 @@ http
           if (b.remove !== undefined && (typeof b.remove !== "string" || !b.remove)) return json(400, { error: "remove must be a rule" });
           return json(200, JSON.parse(await orchOutput(s.repo, ["allow", "--json", ...(b.remove ? ["--remove", b.remove] : [])])));
         }
+        if (url.pathname === "/api/init-git") {
+          // The doctor's Initialize Git fix: `orch init-git` (git init, a .gitignore if none, a first commit), never mid-run.
+          const s = mustGet(typeof b.repo === "string" ? b.repo : null);
+          if (s.child || s.pending || busyGroupOf(s.repo)) return json(409, { error: "wait until this repo is idle" });
+          return json(200, { ok: true, output: (await orchOutput(s.repo, ["init-git"])).trim() });
+        }
         if (url.pathname === "/api/add-repo") {
           if (typeof b.path !== "string" || !b.path.trim()) return json(400, { error: "path required" });
           const s = addRepo(b.path.trim());

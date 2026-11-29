@@ -65,6 +65,7 @@ export const PC_ONLY = new Set([
   "/api/repo-profile", // which Claude account a repo's agents use
   "/api/profile-status", // names the accounts
   "/api/profile-login", // opens a terminal on the PC
+  "/api/init-git", // creates a Git repository and commits the folder
 ]);
 
 /**

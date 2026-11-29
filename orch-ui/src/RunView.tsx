@@ -8,7 +8,8 @@ import { openExternal } from "./links";
 import { CommandCard } from "./AgentM";
 import { AgentText } from "./AgentText";
 import { ACTIVITY_LABELS, failureSummary, roundPhases, taskTimeline } from "./runProgress";
-import { AlertTriangle, Check, Circle, Minus, Pause, X } from "lucide-react";
+import { AlertTriangle, Check, Circle, Lightbulb, Minus, Pause, X } from "lucide-react";
+import { failureHelp } from "./failureHelp";
 import { CountUp } from "./CountUp";
 
 /** A step's state as an icon: a check when done, a spinning ring while it runs, a cross when it failed. */
@@ -434,6 +435,8 @@ export const RunPanel = memo(function RunPanel({
   onCommandDecide?: (body: Record<string, unknown>) => Promise<boolean>;
 }) {
   const failure = failureSummary(run);
+  /** What a failure means and what to try, for a finished run (a replayed one too). */
+  const help = run.dryRun ? null : failureHelp(run);
   return (
     <section className="card run-card">
       <div className="card-head">
@@ -467,6 +470,19 @@ export const RunPanel = memo(function RunPanel({
             ))}
           </ul>
           {failure.note && <p>{failure.note}</p>}
+        </aside>
+      )}
+      {help && (
+        <aside className="failure-help" aria-label="Why it failed">
+          <strong>
+            <Lightbulb size={15} aria-hidden /> {help.title}
+          </strong>
+          <p>{help.text}</p>
+          <ul>
+            {help.tips.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
         </aside>
       )}
       {run.approval && run.status === "running" && onAnswer && (

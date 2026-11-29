@@ -314,10 +314,67 @@ fn fix_path() {
     std::env::set_var("PATH", dirs.join(":"));
 }
 
+/// Bring the main window back: from the tray, or when the app is launched again.
+fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// The tray icon: a click shows the window (closing it while runs are active can hide it here); the menu shows it or
+/// quits. Quit goes through the page (`quit-requested`), which asks first when runs would stop. The page sets the
+/// tooltip to what runs (id "main").
+fn tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    use tauri::{
+        menu::{Menu, MenuItem},
+        tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+        Emitter,
+    };
+    let show = MenuItem::with_id(app, "show", "Show YAAIORCH", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let mut builder = TrayIconBuilder::with_id("main")
+        .tooltip("YAAIORCH")
+        .menu(&Menu::with_items(app, &[&show, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "show" => show_main(app),
+            "quit" => {
+                show_main(app);
+                let _ = app.emit_to("main", "quit-requested", ());
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 fn main() {
     #[cfg(not(windows))]
     fix_path();
     let app = tauri::Builder::default()
+        // First: a second launch only brings this window to the front (two servers would fight over the same repos).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        // Size, position and maximized state across launches; never visibility (the window may be hidden in the tray).
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(tauri_plugin_window_state::StateFlags::all() & !tauri_plugin_window_state::StateFlags::VISIBLE)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -327,6 +384,7 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             std::thread::spawn(move || supervise(handle));
+            tray(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![server_info])
