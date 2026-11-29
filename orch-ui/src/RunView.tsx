@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { RoundDiff, RunView as Run, TaskView, TokenUsage } from "./types";
 import { transport } from "./transport";
 import { openExternal } from "./links";
@@ -161,7 +161,9 @@ function useNow(active: boolean) {
   return now;
 }
 
-function Task({ t, now }: { t: TaskView; now: number }) {
+/** A task card; only a running one ticks (its elapsed time), so the rest of the run never re-renders for the clock. */
+function Task({ t }: { t: TaskView }) {
+  const now = useNow(!!t.startedAt && !t.endedAt);
   const elapsed = t.startedAt ? fmt((t.endedAt ?? now) - t.startedAt) : "";
   return (
     <div className={`task ${tone(t.status)}`}>
@@ -227,7 +229,8 @@ const PHASES: { key: TaskView["phase"]; label: string }[] = [
   { key: "verify", label: "Verify" },
 ];
 
-function TaskTimeline({ tasks, now, live, round }: { tasks: TaskView[]; now: number; live: boolean; round: number }) {
+function TaskTimeline({ tasks, live, round }: { tasks: TaskView[]; live: boolean; round: number }) {
+  const now = useNow(live);
   const timeline = taskTimeline(tasks, now, live);
   if (!timeline) return null;
   return (
@@ -407,7 +410,16 @@ function QuestionCard({
   );
 }
 
-export function RunPanel({
+/** The run's total time: ticks while it runs, then the time it took. */
+function RunElapsed({ run }: { run: Run }) {
+  const now = useNow(run.status === "running");
+  return (
+    <span className="muted">{fmt((run.status === "running" ? now : (run.endedAt ?? run.rounds.at(-1)?.tasks.at(-1)?.endedAt ?? now)) - run.startedAt)}</span>
+  );
+}
+
+/** Memoised: a repo page re-renders for every log flush, and the run only needs to when the run itself (or its handlers) change. */
+export const RunPanel = memo(function RunPanel({
   repo,
   run,
   onAnswer,
@@ -421,7 +433,6 @@ export function RunPanel({
   /** Agent M: answer a command an agent wants to run ({ id, decision }). */
   onCommandDecide?: (body: Record<string, unknown>) => Promise<boolean>;
 }) {
-  const now = useNow(run.status === "running");
   const failure = failureSummary(run);
   return (
     <section className="card run-card">
@@ -439,9 +450,7 @@ export function RunPanel({
           {run.maxCost !== undefined ? ` / ${money(run.maxCost)}` : ""}
         </span>
         <TokenCount tokens={run.tokens} />
-        <span className="muted">
-          {fmt((run.status === "running" ? now : (run.endedAt ?? run.rounds.at(-1)?.tasks.at(-1)?.endedAt ?? now)) - run.startedAt)}
-        </span>
+        <RunElapsed run={run} />
       </div>
       {/* The checkpoint and its rollback offer are shown by App from last-run.json, which stays correct after a rollback. */}
       {run.checkpoint && run.status === "running" && <p className="muted">Checkpoint: {run.checkpoint}</p>}
@@ -556,7 +565,7 @@ export function RunPanel({
               </li>
             ))}
           </ol>
-          <TaskTimeline tasks={r.tasks} now={now} live={run.status === "running" && run.rounds.at(-1) === r && r.passed === undefined} round={r.round} />
+          <TaskTimeline tasks={r.tasks} live={run.status === "running" && run.rounds.at(-1) === r && r.passed === undefined} round={r.round} />
           {r.summary && (
             <div className="round-summary">
               <AgentText text={r.summary} />
@@ -654,7 +663,7 @@ export function RunPanel({
                 <p className="phase">{label}</p>
                 <div className="tasks">
                   {ts.map((t) => (
-                    <Task key={t.id} t={t} now={now} />
+                    <Task key={t.id} t={t} />
                   ))}
                 </div>
               </div>
@@ -665,4 +674,4 @@ export function RunPanel({
       ))}
     </section>
   );
-}
+});

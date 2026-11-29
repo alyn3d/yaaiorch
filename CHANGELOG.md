@@ -5,6 +5,10 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Changed
+
+- A busy run costs the app much less. Live output lines are added ten times a second in one batch instead of one render per line, and the log's text is only built while Live output is open. Only the timers redraw every second (the status bar's, the run's, a running task's and the task timeline), instead of the whole repo page, and the run panel skips the redraws new log lines cause.
+
 ## [0.7.0] - 2026-11-28
 
 ### Fixed

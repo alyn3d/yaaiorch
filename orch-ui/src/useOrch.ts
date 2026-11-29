@@ -61,10 +61,42 @@ export function useOrch() {
   /** The goal each repo is running, for notification texts (live events only; replays never notify). */
   const goals = useRef(new Map<string, string>());
 
+  /**
+   * Log lines arrive one at a time, often hundreds a second while agents work. They wait here and go into the state
+   * together (every 100 ms), so a busy run costs one render and one copy of the log per flush instead of per line.
+   */
+  const pendingLog = useRef(new Map<string, string[]>());
+  const logTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushLog = useCallback(() => {
+    logTimer.current = null;
+    const batch = pendingLog.current;
+    if (!batch.size) return;
+    pendingLog.current = new Map();
+    setSessions((all) => {
+      let next = all;
+      for (const [repo, lines] of batch) {
+        const cur = next[repo];
+        if (!cur) continue;
+        const log = cur.log.length + lines.length > MAX_LOG ? [...cur.log, ...lines].slice(-MAX_LOG) : [...cur.log, ...lines];
+        next = { ...next, [repo]: { ...cur, log } };
+      }
+      return next;
+    });
+  }, []);
+  /** Lines still waiting go in first, so a log line never shows up after a state or event that followed it. */
+  const flushNow = useCallback(() => {
+    if (logTimer.current) clearTimeout(logTimer.current);
+    flushLog();
+  }, [flushLog]);
+
   useEffect(
     () =>
       transport.subscribe({
         onInit: (d) => {
+          // The init carries the whole log: lines still waiting are in it already.
+          if (logTimer.current) clearTimeout(logTimer.current);
+          logTimer.current = null;
+          pendingLog.current = new Map();
           setSessions(Object.fromEntries(d.sessions.map((s) => [s.state.repo, fromInit(s)])));
           setOrder(d.sessions.filter((s) => !s.state.group).map((s) => s.state.repo));
           setGroups(d.sessions.filter((s) => s.state.group).map((s) => s.state.repo));
@@ -73,15 +105,21 @@ export function useOrch() {
           setProfiles(d.profiles ?? []);
           setReady(true);
         },
-        onSession: (state) =>
+        onSession: (state) => {
+          flushNow();
           setSessions((all) => {
             const cur = all[state.repo] ?? { state, log: [], run: null };
             // Backends report the exit only after all output is read, so a run still "running"
             // at this point never got its goal_end.
             return { ...all, [state.repo]: { ...cur, state, run: live(state) ? cur.run : reduce(cur.run, stopped()) } };
-          }),
-        onLog: (repo, line) =>
-          setSessions((all) => (all[repo] ? { ...all, [repo]: { ...all[repo], log: [...all[repo].log.slice(-(MAX_LOG - 1)), line] } } : all)),
+          });
+        },
+        onLog: (repo, line) => {
+          const lines = pendingLog.current.get(repo);
+          if (lines) lines.push(line);
+          else pendingLog.current.set(repo, [line]);
+          logTimer.current ??= setTimeout(flushLog, 100);
+        },
         onEvent: (repo, e) => {
           if ((e.type === "goal_start" || e.type === "group_start") && typeof e.goal === "string") goals.current.set(repo, e.goal);
           const n = notificationFor(baseName(repo), goals.current.get(repo), e);
@@ -103,7 +141,7 @@ export function useOrch() {
             return { ...all, [key]: a.pending ? { ...all[key], id: a.id, loggedIn: all[key]?.loggedIn ?? null, pending: true } : a };
           }),
       }),
-    [],
+    [flushLog, flushNow],
   );
 
   const setMaxParallel = useCallback(async (n: number) => {

@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PickMenu } from "./PickMenu";
 import { pluginOpts } from "./Plugins";
-import type { Power, Profile } from "./types";
+import type { Power, Profile, RunView } from "./types";
 import { DiffViewer, RunPanel, TokenCount } from "./RunView";
 import { BriefBox } from "./Brief";
 import { OpenIn } from "./OpenIn";
@@ -41,6 +41,21 @@ import { useFindings, type Session } from "./useOrch";
  * `profiles`: the Claude profiles. `onAccounts` opens the Accounts page; with it (the PC) the header has the account
  * picker, without it (a paired phone) only the account's name.
  */
+/** The status bar's phase and elapsed time: the one part of the repo page that ticks every second while it runs. */
+function StatusClock({ run, startedAt }: { run: RunView | null; startedAt: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <>
+      {run && run.status === "running" ? `${runPhase(run, now)} · ` : ""}
+      {elapsed(now - startedAt)}
+    </>
+  );
+}
+
 export function RepoView({ session, hidden, profiles = [], onAccounts }: { session: Session; hidden: boolean; profiles?: Profile[]; onAccounts?: () => void }) {
   const { state, log, run } = session;
   const repo = state.repo;
@@ -75,8 +90,6 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
   }, [lastLine]);
   /** The log follows new lines only while it is scrolled to the bottom, so reading older lines is not interrupted. */
   const stick = useRef(true);
-  // The status bar's clock ticks only while something runs.
-  const [now, setNow] = useState(Date.now());
   /** How far the live round is, for the line along the status bar's bottom. */
   const roundDone = state.running && run ? roundProgress(run) : null;
   /** The Goal / Big brief underline slides to the selected tab: its place and width, measured from the tab. */
@@ -91,12 +104,6 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [tab, hidden, session.proposal?.goals.length]);
-  useEffect(() => {
-    if (!state.running) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [state.running]);
   const [settings, setSettings, settingsError] = useRepoSettings(repo);
   const { power, maxRounds, maxCost, queueBudget } = settings;
   /** A GitHub label to import issues with; Loop (watch) keeps pulling new ones in. */
@@ -131,6 +138,17 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
     },
     [repo],
   );
+  // Stable handlers, so the memoised run panel skips the renders a log flush causes.
+  const runHandlers = useMemo(
+    () => ({
+      onAnswer: (b: Record<string, unknown>) => call("approve", b),
+      onQuestionAnswer: (b: Record<string, unknown>) => call("answer", b),
+      onCommandDecide: (b: Record<string, unknown>) => call("decide-command", b),
+    }),
+    [call],
+  );
+  /** The log as one text, built only while Live output is open (and once per change, not per render). */
+  const logText = useMemo(() => (logOpen && !hidden ? log.join("\n") : ""), [log, logOpen, hidden]);
 
   useEffect(() => {
     const el = logRef.current;
@@ -262,8 +280,7 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
               <>
                 <strong>{state.running.label}</strong>
                 <span className="muted">
-                  {run && run.status === "running" ? `${runPhase(run, now)} · ` : ""}
-                  {elapsed(now - state.running.startedAt)}
+                  <StatusClock run={run} startedAt={state.running.startedAt} />
                   {run && run.status === "running" && run.cost > 0 && (
                     <>
                       {" · "}
@@ -455,13 +472,7 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
       <div className="repo-grid">
         <div className="col-main">
           {run ? (
-            <RunPanel
-              repo={repo}
-              run={run}
-              onAnswer={(b) => call("approve", b)}
-              onQuestionAnswer={(b) => call("answer", b)}
-              onCommandDecide={(b) => call("decide-command", b)}
-            />
+            <RunPanel repo={repo} run={run} {...runHandlers} />
           ) : (
             <section className="card">
               <div className="card-head">
@@ -528,7 +539,7 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
                 stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
               }}
             >
-              {log.join("\n") || "No output yet"}
+              {logText || (log.length ? "" : "No output yet")}
             </pre>
             <div className="row log-actions">
               <span className="spacer" />
