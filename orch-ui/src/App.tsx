@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpCircle,
   Bot,
@@ -96,6 +96,7 @@ export function App() {
       return "";
     }
   });
+  const openAccounts = useCallback(() => setActive(ACCOUNTS), []);
   const [adding, setAdding] = useState(false);
   /** Narrow screens (phones): the sidebar is a drawer behind the top bar's menu button. */
   const [navOpen, setNavOpen] = useState(false);
@@ -281,7 +282,7 @@ export function App() {
             <button
               className="nav-item"
               onClick={() => setMission(true)}
-              title="Mission control\nEvery repo at once, full screen: what runs, how far, what needs you"
+              title={"Mission control\nEvery repo at once, full screen: what runs, how far, what needs you"}
             >
               <Radar className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Mission control</span>
@@ -740,7 +741,7 @@ export function App() {
                     session={sessions[repo]}
                     hidden={repo !== current}
                     profiles={profiles}
-                    onAccounts={client.remote ? undefined : () => setActive(ACCOUNTS)}
+                    onAccounts={client.remote ? undefined : openAccounts}
                   />
                 ),
             )}

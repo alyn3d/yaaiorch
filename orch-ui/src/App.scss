@@ -3562,9 +3562,13 @@ label.check:not(.switch) {
 // ---------- sidebar: repo drag handle and drop marks, the close button, the update notice, usage bars ----------
 .repo-item {
   position: relative;
+  // A row with a drag handle keeps a gutter for it, so the handle never touches the avatar.
+  &:has(> .nav-grip) .nav-main {
+    padding-left: 18px;
+  }
   .nav-grip {
     position: absolute;
-    left: -2px;
+    left: 2px;
     color: var(--muted);
     opacity: 0;
     cursor: grab;
@@ -3773,8 +3777,13 @@ label.check:not(.switch) {
   .nav-actions button {
     height: 40px;
   }
-  .repo-item .nav-grip {
-    display: none;
+  .repo-item {
+    .nav-grip {
+      display: none;
+    }
+    &:has(> .nav-grip) .nav-main {
+      padding-left: 8px;
+    }
   }
 }
 

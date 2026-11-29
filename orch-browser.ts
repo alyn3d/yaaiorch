@@ -470,8 +470,23 @@ class Cdp {
 
 type Browser = { cdp: Cdp; close: () => Promise<void> };
 
-/** Start the browser headless on this repo's profile and connect to it. */
+/** Thrown when the browser started but never wrote its DevTools port. */
+class NoDevToolsPort extends Error {}
+
+/**
+ * Start the browser headless on this repo's profile and connect to it. A first start on a cold machine (or a busy CI
+ * runner) can take longer than the wait: one that never opens its DevTools port is killed and started once more.
+ */
 async function launch(exe: string, profile: string): Promise<Browser> {
+  try {
+    return await launchOnce(exe, profile);
+  } catch (e) {
+    if (!(e instanceof NoDevToolsPort)) throw e;
+    return await launchOnce(exe, profile);
+  }
+}
+
+async function launchOnce(exe: string, profile: string): Promise<Browser> {
   mkdirSync(profile, { recursive: true });
   const portFile = join(profile, "DevToolsActivePort");
   rmSync(portFile, { force: true });
@@ -507,7 +522,8 @@ async function launch(exe: string, profile: string): Promise<Browser> {
   }
   if (!ws) {
     killProcessTree(proc);
-    throw new Error(`the browser did not open its DevTools port within 20s (${exe})`);
+    for (let i = 0; i < 25 && exited === null; i++) await sleep(200);
+    throw new NoDevToolsPort(`the browser did not open its DevTools port within 20s (${exe})`);
   }
   const cdp = await Cdp.connect(ws);
   return {

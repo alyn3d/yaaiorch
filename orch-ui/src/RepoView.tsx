@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PickMenu } from "./PickMenu";
 import { pluginOpts } from "./Plugins";
 import type { Power, Profile, RunView } from "./types";
@@ -56,7 +56,23 @@ function StatusClock({ run, startedAt }: { run: RunView | null; startedAt: numbe
   );
 }
 
-export function RepoView({ session, hidden, profiles = [], onAccounts }: { session: Session; hidden: boolean; profiles?: Profile[]; onAccounts?: () => void }) {
+const NO_PROFILES: Profile[] = [];
+
+/**
+ * Memoized: the app re-renders on every log flush of any repo, and a session that did not change keeps its object, so
+ * only the repo whose run moved redraws (keep the props stable: `onAccounts` is a `useCallback` in `App`).
+ */
+export const RepoView = memo(function RepoView({
+  session,
+  hidden,
+  profiles = NO_PROFILES,
+  onAccounts,
+}: {
+  session: Session;
+  hidden: boolean;
+  profiles?: Profile[];
+  onAccounts?: () => void;
+}) {
   const { state, log, run } = session;
   const repo = state.repo;
   const goalKey = `yaaiorch.goal:${repo}`;
@@ -687,4 +703,4 @@ export function RepoView({ session, hidden, profiles = [], onAccounts }: { sessi
       </div>
     </div>
   );
-}
+});

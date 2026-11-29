@@ -8,6 +8,15 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 ### Changed
 
 - A busy run costs the app much less. Live output lines are added ten times a second in one batch instead of one render per line, and the log's text is only built while Live output is open. Only the timers redraw every second (the status bar's, the run's, a running task's and the task timeline), instead of the whole repo page, and the run panel skips the redraws new log lines cause.
+- With several repos open, a busy run redraws only its own repo page: the other tabs (hidden or not) no longer redraw on every batch of its output.
+
+### Fixed
+
+- Tall tooltips near the top of the window (Share to CLAUDE.md, the Overview cards) went off screen. A tooltip is now measured first and goes below its element when it does not fit above.
+- The Mission control button's tooltip showed a literal `
+` instead of a heading.
+- Browser checks: a browser that does not open its DevTools port within 20 s (a cold first start on a slow machine or CI runner) is closed and started once more before the check fails.
+- The sidebar's drag handle no longer touches the repo avatar: rows that can be reordered keep a small gutter for it.
 
 ## [0.7.0] - 2026-11-28
 
