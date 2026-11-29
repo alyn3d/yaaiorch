@@ -24,6 +24,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 // Every agent call reports its cost once: the plan (architect, critic), each task_end, diff reviews, learn, notes tidy,
 // share; a repo group's coordinator in group_plan and group_fault. A group member's events arrive wrapped (unwrapGroupEvent).
 import { COST_EVENTS } from "../orch-events";
+import { attachmentName } from "./src/mentions";
 import { Remote, cookieValue, deviceCookie, remoteRefusal, type Device } from "./remote";
 import { Tunnel } from "./tunnel";
 
@@ -852,6 +853,16 @@ const decideCommand = (s: Session, id: string, decision: string) =>
   );
 
 /** Run `orch <args>` in a repo without blocking the server (SSE keeps flowing for every repo); resolves with its stdout. */
+/** @-mentions list at most this many files; an attached image is at most this big (the body cap is 2 MB, base64 adds a third). */
+const MAX_MENTION_FILES = 20_000;
+const MAX_ATTACHMENT = 1.4 * 1024 * 1024;
+/** PNG, JPEG, GIF or WebP by their first bytes, whatever the name says. */
+const isImage = (b: Buffer) =>
+  b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ||
+  (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) ||
+  b.subarray(0, 4).toString("latin1") === "GIF8" ||
+  (b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP");
+
 const orchOutput = (repo: string, args: string[], input?: string) =>
   new Promise<string>((ok, fail) => {
     const child = execFile(
@@ -1298,6 +1309,26 @@ http
         );
         return json(200, JSON.parse(result));
       }
+      if (url.pathname === "/api/files" && req.method === "GET") {
+        // The goal box's @-mentions: the repo's files (tracked and new, not ignored), never .orchestrator; none outside Git.
+        // A group lists both member repos' files, each prefixed with its role ("frontend:src/App.tsx").
+        const s = mustGet(url.searchParams.get("repo"));
+        const listed = async (dir: string) => {
+          const out = await new Promise<string>((ok) =>
+            execFile(
+              "git",
+              ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+              { cwd: dir, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
+              (err, stdout) => ok(err ? "" : stdout),
+            ),
+          );
+          return [...new Set(out.split("\0").filter((f) => f && !f.startsWith(".orchestrator/")))];
+        };
+        const files = s.group
+          ? (await Promise.all(s.group.repos.map(async (r) => (await listed(r.path)).map((f) => `${r.role}:${f}`)))).flat()
+          : await listed(s.repo);
+        return json(200, { files: files.slice(0, MAX_MENTION_FILES) });
+      }
       if (url.pathname === "/api/plugins") return json(200, await plugins(mustGet(url.searchParams.get("repo")), url.searchParams.has("fresh")));
       if (url.pathname === "/api/history" && req.method === "GET") {
         const s = mustGet(url.searchParams.get("repo"));
@@ -1396,6 +1427,31 @@ http
           const s = mustGet(typeof b.repo === "string" ? b.repo : null);
           if (b.remove !== undefined && (typeof b.remove !== "string" || !b.remove)) return json(400, { error: "remove must be a rule" });
           return json(200, JSON.parse(await orchOutput(s.repo, ["allow", "--json", ...(b.remove ? ["--remove", b.remove] : [])])));
+        }
+        if (url.pathname === "/api/attach") {
+          // An image pasted or dropped into the goal box, saved where agents can read it and orch never commits it. A group
+          // saves it into every member repo under the same name, so one path works for the agents on either side.
+          const s = mustGet(typeof b.repo === "string" ? b.repo : null);
+          const targets = s.group ? s.group.repos.map((r) => r.path) : [s.repo];
+          const name = typeof b.name === "string" && typeof b.type === "string" ? attachmentName(b.name, b.type) : null;
+          if (!name || typeof b.data !== "string") return json(400, { error: "only PNG, JPEG, GIF or WebP images can be attached" });
+          const bytes = Buffer.from(b.data, "base64");
+          if (!bytes.length || bytes.length > MAX_ATTACHMENT) return json(413, { error: `images up to ${MAX_ATTACHMENT / 1024 / 1024} MB` });
+          if (!isImage(bytes)) return json(400, { error: "that file is not an image" });
+          const file = `${Date.now()}-${name}`;
+          for (const repo of targets) {
+            const dir = join(repo, ".orchestrator", "attachments");
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join(dir, file), bytes);
+          }
+          return json(200, { path: `.orchestrator/attachments/${file}` });
+        }
+        if (url.pathname === "/api/continue-session") {
+          // Continue in Claude Code: `orch continue` opens a terminal in the repo resuming that session (the repo's account).
+          const s = mustGet(typeof b.repo === "string" ? b.repo : null);
+          if (typeof b.session !== "string" || !/^[\w-]{1,100}$/.test(b.session)) return json(400, { error: "invalid session" });
+          await orchOutput(s.repo, ["continue", b.session]);
+          return json(200, { ok: true });
         }
         if (url.pathname === "/api/init-git") {
           // The doctor's Initialize Git fix: `orch init-git` (git init, a .gitignore if none, a first commit), never mid-run.

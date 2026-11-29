@@ -11,6 +11,7 @@ import { transport, type GroupForm } from "./transport";
 import { baseName, groupWaits, usd } from "./repoStatus";
 import type { Session } from "./useOrch";
 import { AgentText } from "./AgentText";
+import { GoalInput } from "./GoalInput";
 import { openExternal } from "./links";
 
 const ROLES: GroupRole[] = ["backend", "frontend"];
@@ -259,12 +260,13 @@ export function GroupView({
       )}
 
       <section className="card composer">
-        <textarea
-          aria-label="Group goal"
-          placeholder="A goal across both repos, e.g. add order history: an /orders API and a page that lists them"
+        {/* @ suggests both repos' files (frontend:…, backend:…); a pasted screenshot goes into both repos. */}
+        <GoalInput
+          repo={repo}
+          label="Group goal"
+          placeholder="A goal across both repos, e.g. add order history: an /orders API and a page that lists them. @ names a file; paste or drop a screenshot."
           value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          rows={3}
+          onChange={setGoal}
         />
         <div className="composer-bar">
           <div className="pick-field">

@@ -127,7 +127,10 @@ Examples: `v0.6.1`, `v1.0.0`
 
 ### Publishing Steps
 
-1. **Update version in source files** (see above)
+1. **Update version in source files** (see above), and move the `[Unreleased]` entries of `CHANGELOG.md` under a
+   `## [0.7.3] - <date>` heading: that section becomes the release notes (GitHub and the app's **Release notes**,
+   through `orch-ui/scripts/release-notes.mjs`). Check them with `node orch-ui/scripts/release-notes.mjs v0.7.3`; a tag
+   without its section fails the build.
 
 2. **Commit and tag:**
    ```bash
@@ -146,7 +149,7 @@ Examples: `v0.6.1`, `v1.0.0`
 4. **Review the draft release** on GitHub:
    - Verify all platform artifacts are present
    - Check the generated `latest.json` file
-   - Review the release notes
+   - Review the release notes (the version's CHANGELOG.md section plus the requirements footer); edit them there if needed
 
 5. **Publish the release:**
    ```bash

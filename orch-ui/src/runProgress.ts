@@ -184,3 +184,10 @@ export function needsYou(run: RunView | null | undefined): boolean {
   if (!run || run.status !== "running") return false;
   return !!run.approval || !!run.questions?.some((q) => !q.answered) || !!run.commands?.some((c) => !c.decision);
 }
+
+/** A context reading for the task card: percent of the window, a tone, and "84k of 200k tokens". */
+export function contextLevel(used: number, window: number): { pct: number; tone: "" | "warn" | "bad"; label: string } {
+  const pct = window > 0 ? Math.min(100, Math.round((used / window) * 100)) : 0;
+  const k = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
+  return { pct, tone: pct >= 85 ? "bad" : pct >= 70 ? "warn" : "", label: `${k(used)} of ${k(window)} tokens` };
+}

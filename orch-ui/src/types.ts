@@ -163,6 +163,10 @@ export type TaskView = {
   endedAt?: number;
   /** Continued the agent's session from this earlier round. */
   resumed?: number;
+  /** How full its context window is (latest reading, from `task_context`). */
+  context?: { used: number; window: number };
+  /** Its Claude Code session, when it ran in the repo: Continue in Claude Code resumes it. */
+  session?: string;
 };
 export type RoundView = {
   round: number;

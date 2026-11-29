@@ -707,6 +707,32 @@ else if (args[0] === "group" && args[1] === "run") {
     assert.equal((await post("loop", { repo: gdir })).status, 400, "a group has no queue");
   });
 
+  test("the goal box: @-mentions list both repos' files by role; an image goes into both repos, only an image", async () => {
+    for (const [dir, file] of [
+      [be, "server.js"],
+      [fe, "App.tsx"],
+    ]) {
+      spawnSync("git", ["init", "-q"], { cwd: dir });
+      writeFileSync(join(dir, file), "x\n");
+      mkdirSync(join(dir, ".orchestrator"), { recursive: true });
+      writeFileSync(join(dir, ".orchestrator", "queue.json"), "[]");
+    }
+    await until((s) => sessionOf(s, gdir));
+    const files = await request(`/api/files?repo=${encodeURIComponent(gdir)}`, { headers });
+    assert.equal(files.status, 200, files.text);
+    assert.deepEqual(files.json().files.sort(), ["backend:server.js", "frontend:App.tsx"], "never .orchestrator");
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
+    const ok = await post("attach", { repo: gdir, name: "Screen Shot.png", type: "image/png", data: png.toString("base64") });
+    assert.equal(ok.status, 200, ok.text);
+    const path = ok.json().path;
+    assert.match(path, /^\.orchestrator\/attachments\/\d+-Screen-Shot\.png$/);
+    for (const dir of [be, fe]) assert.deepEqual(readFileSync(join(dir, path)), png, `in ${dir}`);
+    const text = await post("attach", { repo: gdir, name: "a.png", type: "image/png", data: Buffer.from("not an image").toString("base64") });
+    assert.equal(text.status, 400);
+    const svg = await post("attach", { repo: gdir, name: "a.svg", type: "image/svg+xml", data: png.toString("base64") });
+    assert.equal(svg.status, 400);
+  });
+
   test("the form becomes orch group add, checked first", async () => {
     const bad = await post("group-save", { name: "Shop", backend: be, frontend: fe });
     assert.equal(bad.status, 500);

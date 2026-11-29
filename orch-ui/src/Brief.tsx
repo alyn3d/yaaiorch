@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import type { Proposal } from "./useOrch";
+import { GoalInput } from "./GoalInput";
 
 /** A goal being edited: `key` stays the same through edits and moves; `after` holds the keys of goals it needs. */
 type Draft = { key: number; goal: string; after: number[] };
@@ -92,7 +93,14 @@ export function BriefBox({
         Paste a whole brief or spec. The architect splits it into goals in build order; you edit the list, then queue it. Every goal's architect also reads the
         brief, and when the queue runs dry a coverage check queues what is still missing.
       </p>
-      <textarea rows={8} placeholder="What should be built, in as much detail as you have" value={brief} onChange={(e) => save(e.target.value)} />
+      <GoalInput
+        repo={repo}
+        label="Big brief"
+        rows={8}
+        placeholder="What should be built, in as much detail as you have. @ names a file; paste or drop screenshots or mockups."
+        value={brief}
+        onChange={save}
+      />
       <div className="row">
         <button
           disabled={busy || disabled || !brief.trim()}

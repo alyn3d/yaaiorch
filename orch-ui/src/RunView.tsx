@@ -3,12 +3,13 @@
 
 import { memo, useEffect, useState } from "react";
 import type { RoundDiff, RunView as Run, TaskView, TokenUsage } from "./types";
-import { transport } from "./transport";
+import { isRemotePage, transport } from "./transport";
+import { toast } from "./Toaster";
 import { openExternal } from "./links";
 import { CommandCard } from "./AgentM";
 import { AgentText } from "./AgentText";
-import { ACTIVITY_LABELS, failureSummary, roundPhases, taskTimeline } from "./runProgress";
-import { AlertTriangle, Check, Circle, Lightbulb, Minus, Pause, X } from "lucide-react";
+import { ACTIVITY_LABELS, contextLevel, failureSummary, roundPhases, taskTimeline } from "./runProgress";
+import { AlertTriangle, Check, Circle, Lightbulb, Minus, Pause, SquareTerminal, X } from "lucide-react";
 import { failureHelp } from "./failureHelp";
 import { CountUp } from "./CountUp";
 
@@ -162,10 +163,29 @@ function useNow(active: boolean) {
   return now;
 }
 
+/** How full an agent's context window is: a small bar, amber past 70%, red past 85%. */
+function ContextMeter({ used, window }: { used: number; window: number }) {
+  const c = contextLevel(used, window);
+  return (
+    <span
+      className={`context-meter ${c.tone}`}
+      title={`Context: ${c.label}
+How much of the agent's context window its conversation fills. Past about 80% an agent starts losing track of earlier details (Claude Code compacts it); a smaller goal or task helps.`}
+    >
+      <span className="context-bar" aria-hidden>
+        <span style={{ width: `${c.pct}%` }} />
+      </span>
+      {c.pct}%
+    </span>
+  );
+}
+
 /** A task card; only a running one ticks (its elapsed time), so the rest of the run never re-renders for the clock. */
-function Task({ t }: { t: TaskView }) {
+function Task({ t, repo }: { t: TaskView; repo: string }) {
   const now = useNow(!!t.startedAt && !t.endedAt);
   const elapsed = t.startedAt ? fmt((t.endedAt ?? now) - t.startedAt) : "";
+  // A finished task's Claude Code session can be taken over in a terminal on the PC (never from a paired phone).
+  const canContinue = !!t.session && t.status !== "running" && !isRemotePage;
   return (
     <div className={`task ${tone(t.status)}`}>
       <div className="row">
@@ -177,9 +197,21 @@ function Task({ t }: { t: TaskView }) {
           </span>
         )}
         <span className="spacer" />
+        {t.context && <ContextMeter used={t.context.used} window={t.context.window} />}
         {t.cost !== undefined && <span className="cost">{money(t.cost)}</span>}
         <TokenCount tokens={t.tokens} />
         <span className="muted">{elapsed}</span>
+        {canContinue && (
+          <button
+            className="ghost task-continue"
+            title={
+              "Continue in Claude Code\nOpens a terminal in this repo with this agent's conversation (claude --resume), so you can take over where it stopped. From there it is your own session: the run's limits and permissions do not apply."
+            }
+            onClick={() => transport.continueSession(repo, t.session!).catch((e: Error) => toast.error(e.message))}
+          >
+            <SquareTerminal size={14} aria-hidden /> Continue
+          </button>
+        )}
       </div>
       <div className="desc">
         <AgentText text={t.task} />
@@ -679,7 +711,7 @@ export const RunPanel = memo(function RunPanel({
                 <p className="phase">{label}</p>
                 <div className="tasks">
                   {ts.map((t) => (
-                    <Task key={t.id} t={t} />
+                    <Task key={t.id} t={t} repo={repo} />
                   ))}
                 </div>
               </div>

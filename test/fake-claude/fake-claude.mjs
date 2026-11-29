@@ -171,7 +171,9 @@ if (env.FAKE_ACTIVITY?.split(",").includes(agent)) {
     { type: "tool_use", name: env.FAKE_ACTIVITY_SECRET, input: {} },
     ...Array.from({ length: 52 }, () => ({ type: "tool_use", name: "Grep", input: {} })),
   ];
-  const line = JSON.stringify({ type: "assistant", message: { content } }) + "\n";
+  // The turn's usage, as the real CLI streams it: 90.5k tokens in context (45% of a 200k window).
+  const usage = { input_tokens: 1000, cache_read_input_tokens: 89000, cache_creation_input_tokens: 0, output_tokens: 500 };
+  const line = JSON.stringify({ type: "assistant", message: { content, usage } }) + "\n";
   process.stdout.write(line.slice(0, 25));
   await sleep(10);
   process.stdout.write(line.slice(25));

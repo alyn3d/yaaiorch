@@ -62,7 +62,7 @@ import {
   stopGroup,
 } from "./orch-group-run";
 import { findOnPosixPath, resolveClaude, resolveCommand, type ClaudeCmd } from "./claude-bin";
-import { loginTerminal, manualLogin, parseAuthStatus, type AccountStatus } from "./orch-login";
+import { loginTerminal, manualCommand, manualLogin, parseAuthStatus, resumeTerminal, type AccountStatus, type Launch } from "./orch-login";
 import type { OrchEventData, OrchEventType } from "./orch-events";
 import { appendRunHistory, createRunHistory, listRunHistory, readRunHistory } from "./orch-history";
 import { keepAwake } from "./orch-awake";
@@ -98,6 +98,7 @@ const USAGE = `YAAIORCH (Yet Another AI Orchestrator) CLI. Run from the target r
   orch doctor [--json] [--pr]  check node, claude (installed, logged in), git and the repo (--pr: and what pull requests need)
   orch account [--json] [--login]  who claude is logged in as (for CLAUDE_CONFIG_DIR, else ~/.claude); --login opens a
                         terminal window running "claude auth login" for that folder
+  orch continue SESSION  a terminal in this repo running "claude --resume SESSION": take over an agent's conversation
   orch stop-after        a running loop stops before its next goal (the current one finishes)
   orch learn             study the repo (read-only) and write .orchestrator/brief.md for later goals
   orch split "<brief>" [--brief-file FILE] [--start]   split a big brief into queued goals for this repo (kept in
@@ -737,13 +738,41 @@ async function openLogin() {
     if (r.status !== 0) throw new Error(`claude auth login failed: ${(r.stderr || "").trim().split(/\r?\n/).pop()}`);
     return;
   }
-  const l = loginTerminal(c, dir, process.platform, (name) => findOnPosixPath(name));
-  const p = spawn(l.file, l.args, { stdio: "ignore", windowsVerbatimArguments: l.verbatim, windowsHide: true, detached: !l.wait });
+  await launchTerminal(
+    loginTerminal(c, dir, process.platform, (name) => findOnPosixPath(name)),
+    manualLogin(process.platform, dir),
+  );
+}
+
+/** Open a terminal window (`orch-login.ts` builds the launch); `manual` is what to type when that fails. */
+async function launchTerminal(l: Launch, manual: string) {
+  const p = spawn(l.file, l.args, {
+    stdio: "ignore",
+    windowsVerbatimArguments: l.verbatim,
+    windowsHide: true,
+    detached: !l.wait,
+    ...(l.cwd ? { cwd: l.cwd } : {}),
+  });
   const code = await new Promise<number | null>((ok, fail) => {
-    p.on("error", (e) => fail(new Error(`could not open a terminal (${e.message}); run this in a terminal: ${manualLogin(process.platform, dir)}`)));
+    p.on("error", (e) => fail(new Error(`could not open a terminal (${e.message}); run this in a terminal: ${manual}`)));
     p.on("close", ok);
   });
-  if (code !== 0 && !l.wait) throw new Error(`could not open a terminal (exit ${code}); run this in a terminal: ${manualLogin(process.platform, dir)}`);
+  if (code !== 0 && !l.wait) throw new Error(`could not open a terminal (exit ${code}); run this in a terminal: ${manual}`);
+}
+
+/**
+ * `orch continue SESSION` (the UI's **Continue in Claude Code**): a terminal in this repo running `claude --resume
+ * SESSION`, so a person takes over an agent's conversation where it stopped. The agent's own settings (read-only,
+ * allow-list, budget) do not carry over: it is the person's own interactive session from there. `ORCH_TERMINAL_DRY=1`
+ * prints the launch instead (tests).
+ */
+async function continueSession(session: string) {
+  const c = claudeBin();
+  if (c.missing) throw new Error(notFound());
+  const dir = process.env.CLAUDE_CONFIG_DIR?.trim() ? userClaudeDir() : undefined;
+  const l = resumeTerminal(c, dir, process.platform, (name) => findOnPosixPath(name), session, process.cwd());
+  if (process.env.ORCH_TERMINAL_DRY === "1") return console.log(JSON.stringify(l));
+  await launchTerminal(l, manualCommand(process.platform, ["--resume", session], dir, process.cwd()));
 }
 const AGENT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -1503,10 +1532,25 @@ const TRANSIENT_RE =
 
 type Reply = { text: string; cost: number; tokens?: TokenUsage; session?: string };
 type ToolActivity = "read" | "search" | "edit" | "command" | "skill" | "web" | "agent" | "other";
-type ActivityCallback = (activity: ToolActivity) => void;
+/** A task's tool activity; `context` (optional) gets how full the agent's context window is after each turn. */
+type ActivityCallback = ((activity: ToolActivity) => void) & { context?: (used: number, window: number) => void };
+
+/** Tokens a turn's context holds: what it read (fresh, cached or newly cached) plus what it wrote. */
+function contextUsed(u: unknown): number | undefined {
+  if (!u || typeof u !== "object") return undefined;
+  const n = (k: string) => (typeof (u as Record<string, unknown>)[k] === "number" ? ((u as Record<string, number>)[k] ?? 0) : 0);
+  const used = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") + n("output_tokens");
+  return used > 0 ? used : undefined;
+}
+
+/** The context window of a model as orch names it: 1M with Claude Code's `[1m]` suffix, else 200k. */
+const contextWindow = (model: string) => (/\[1m\]/i.test(model) ? 1_000_000 : 200_000);
+
+/** Whether a context reading is worth an event: the first one, or a move of 5% of the window since the last sent. */
+const contextStep = (last: number | undefined, used: number, window: number) => last === undefined || Math.abs(used - last) >= window * 0.05;
 
 /** Only tool categories leave the agent stream; inputs, paths, commands and assistant text stay private. */
-function activityReader(onActivity: ActivityCallback) {
+function activityReader(onActivity: ActivityCallback, onContext?: (used: number) => void) {
   const categories: Record<string, ToolActivity> = {
     Read: "read",
     Glob: "search",
@@ -1533,6 +1577,10 @@ function activityReader(onActivity: ActivityCallback) {
     }
     if (!value || typeof value !== "object" || !("type" in value) || value.type !== "assistant" || !("message" in value)) return;
     const message = value.message;
+    if (onContext && message && typeof message === "object" && "usage" in message) {
+      const used = contextUsed(message.usage);
+      if (used !== undefined) onContext(used);
+    }
     if (!message || typeof message !== "object" || !("content" in message) || !Array.isArray(message.content)) return;
     for (const block of message.content) {
       if (!block || typeof block !== "object" || block.type !== "tool_use" || typeof block.name !== "string") continue;
@@ -1561,11 +1609,18 @@ function activityReader(onActivity: ActivityCallback) {
 
 function taskActivity(round: number, id: number): ActivityCallback {
   let count = 0;
-  return (activity) => {
+  let sent: number | undefined;
+  const cb: ActivityCallback = (activity) => {
     if (count < 49) emit("task_activity", { round, id, activity });
     else if (count === 49) emit("task_activity", { round, id, activity: "limit" });
     count++;
   };
+  cb.context = (used, window) => {
+    if (!contextStep(sent, used, window)) return;
+    sent = used;
+    emit("task_context", { round, id, used, window });
+  };
+  return cb;
 }
 
 /** `resume`: a session id to continue (forked, so the original stays as it was). */
@@ -2653,7 +2708,7 @@ async function runOnce(
     let timer = setTimeout(onTimeout, ctx.timeoutMs);
     p.stdout.setEncoding("utf8"); // decode across chunk boundaries
     let out = "";
-    const readActivity = activity && activityReader(activity);
+    const readActivity = activity && activityReader(activity, activity.context && ((used) => activity.context!(used, contextWindow(model))));
     p.stdout.on("data", (d: string) => {
       out += d;
       readActivity?.(d);
@@ -5470,6 +5525,8 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
             cost: round4(r.cost),
             ...taskReport(r.out),
             ...(r.tokens ? { tokens: r.tokens } : {}),
+            // The UI's Continue in Claude Code resumes it (orch continue): only a session that ran in the repo itself.
+            ...(r.session ? { session: r.session } : {}),
           });
         else deferredBuildResults.set(t, { result: r, status });
         return { ...r, status };
@@ -5696,6 +5753,8 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
             cost: round4(r.cost),
             ...taskReport(r.text),
             ...(r.tokens ? { tokens: r.tokens } : {}),
+            // The UI's Continue in Claude Code resumes it (orch continue): only a session that ran in the repo itself.
+            ...(r.session ? { session: r.session } : {}),
           });
           verdicts.push(v);
         } catch (e) {
@@ -6842,6 +6901,11 @@ async function main() {
       for (const p of list) console.log(`${p.enabled ? "on " : "off"}  ${p.id}  (${p.scope})${p.tokens !== undefined ? `  ~${p.tokens} tok/call` : ""}`);
       return;
     }
+    case "continue": {
+      const session = rest[0];
+      if (!session) throw new Error("usage: orch continue SESSION");
+      return continueSession(session);
+    }
     case "account": {
       if (values.login) await openLogin();
       const status = accountStatus();
@@ -6941,6 +7005,9 @@ async function main() {
 
 // Unit tests import this file for its helpers (see test/unit.test.mjs) and set ORCH_NO_MAIN.
 export {
+  contextUsed,
+  contextWindow,
+  contextStep,
   userClaudeDir,
   failureDigest,
   wantsAwake,

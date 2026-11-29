@@ -5,6 +5,20 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Added
+
+- **Continue in Claude Code** on a finished task: opens a terminal in the repo with that agent's conversation (`claude --resume`, new `orch continue SESSION`), so you can take over where it stopped. On the PC only; tasks that ran in a worktree have no button.
+- The goal box, the group goal box and the Big brief: `@` suggests the repo's files (both repos' in a group, by role), and a pasted or dropped screenshot is saved to `.orchestrator/attachments` (in both repos for a group), named in the text for the agents to open, and shown as a thumbnail you can remove. PNG, JPEG, GIF or WebP up to 1.4 MB; on the PC only.
+- A context meter on each task card: how full the agent's context window is, amber past 70% and red past 85% (new event `task_context`).
+
+### Changed
+
+- Release notes are the version's CHANGELOG.md section (with a short requirements footer), on GitHub and in the app's update notes, instead of a link to the changelog. A tag without its section fails the release build.
+
+### Fixed
+
+- The release notes in About can be selected and copied again.
+
 ## [0.7.3] - 2026-11-29
 
 ### Added

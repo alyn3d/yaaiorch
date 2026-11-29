@@ -115,6 +115,7 @@ Other commands:
 | `orch rollback`                                  | undo the last unfinished goal (work kept on `orchestrator/discarded-*`)             |
 | `orch prune`                                     | delete old `orchestrator/*` branches                                                |
 | `orch init-git`                                  | make the folder a Git repository with a first commit (the app's **Initialize Git**) |
+| `orch continue SESSION`                          | a terminal in the repo resuming an agent's session (the app's **Continue in Claude Code**)|
 | `orch agents`                                    | list the agents and skills the architect can use                                    |
 | `orch learn`                                     | study the repo once (read-only) and write the project brief that later goals reuse  |
 | `orch plugins [--details]`                       | list your Claude Code plugins (with `--details`: context tokens each adds per call) |

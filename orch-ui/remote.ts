@@ -66,6 +66,8 @@ export const PC_ONLY = new Set([
   "/api/profile-status", // names the accounts
   "/api/profile-login", // opens a terminal on the PC
   "/api/init-git", // creates a Git repository and commits the folder
+  "/api/continue-session", // opens a terminal on the PC
+  "/api/attach", // writes an image into the repo
 ]);
 
 /**

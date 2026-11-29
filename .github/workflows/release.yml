@@ -100,6 +100,20 @@ jobs:
           echo "✓ Updater signing keys are configured"
         shell: bash
 
+      # The tag's section of CHANGELOG.md (plus a requirements footer) is the release body, and tauri-action copies
+      # it into latest.json, which the app shows under Release notes. No section for the tag fails the build.
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        working-directory: orch-ui
+        shell: bash
+        run: |
+          node scripts/release-notes.mjs "${{ github.ref_name }}" --out "$RUNNER_TEMP/notes.md"
+          {
+            echo "body<<YAAIORCH_NOTES_EOF"
+            cat "$RUNNER_TEMP/notes.md"
+            echo "YAAIORCH_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build with Tauri
         uses: tauri-apps/tauri-action@v0
         env:
@@ -108,11 +122,7 @@ jobs:
           projectPath: orch-ui
           tagName: ${{ github.ref_name }}
           releaseName: YAAIORCH ${{ github.ref_name }}
-          releaseBody: |
-            Automatic updates available. See [CHANGELOG.md](https://github.com/alyn3d/yaaiorch/blob/${{ github.ref_name }}/CHANGELOG.md) for details.
-
-            **Requirements:** [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) installed and logged in, and git. The desktop app brings its own Node.js; the CLI bundle (`yaaiorch-cli-*.mjs`) needs Node.js 20+.
-            The installers are not code-signed, so Windows SmartScreen and macOS Gatekeeper will warn on first launch.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           # Updater artifacts (.sig files, update bundles) only in release builds, so a local
@@ -182,7 +192,7 @@ jobs:
           cd ./release-out
           cp ../orch-ui/src-tauri/resources/orch.mjs "yaaiorch-cli-${TAG}.mjs"
           cp ../LICENSE LICENSE.txt
-          
+
           # Generate checksums
           if command -v sha256sum &> /dev/null; then
             sha256sum * > SHA256SUMS.txt
@@ -195,7 +205,7 @@ jobs:
             grep -v SHA256SUMS SHA256SUMS.txt > temp.txt
             mv temp.txt SHA256SUMS.txt
           fi
-          
+
           echo "Generated checksums:"
           cat SHA256SUMS.txt
 
@@ -210,4 +220,3 @@ jobs:
             LICENSE.txt \
             SHA256SUMS.txt \
             --clobber
-

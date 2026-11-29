@@ -457,6 +457,15 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
         const end = events.findIndex((e) => e.type === "task_end" && e.id === id);
         assert.ok(start < events.indexOf(updates[0]) && events.indexOf(updates.at(-1)) < end);
         assert.deepEqual(Object.keys(updates[0]).sort(), ["activity", "id", "round", "t", "type"]);
+        // The context meter: one reading from the turn's usage, sent before the task ends.
+        const ctx = events.filter((e) => e.type === "task_context" && e.id === id);
+        assert.deepEqual(
+          ctx.map((e) => [e.used, e.window]),
+          [[90500, 200000]],
+        );
+        assert.ok(events.indexOf(ctx[0]) < end);
+        // Continue in Claude Code: the task's session, from the reply.
+        assert.match(events[end].session ?? "", /^[\w-]+$/);
       }
       assert.ok(events.findIndex((e) => e.type === "checks_start") < events.findIndex((e) => e.type === "checks"));
     } finally {
@@ -2880,6 +2889,19 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(branches(dir), [`orchestrator/failed-${recent}`]);
     assert.deepEqual(branches(dir, "feature/*"), ["feature/mine"]);
+  });
+
+  test("continue opens a terminal in the repo that resumes the session; a bad ID is refused", () => {
+    const dir = repo();
+    const r = orch(dir, ["continue", "abc-123"], { ORCH_TERMINAL_DRY: "1" });
+    assert.equal(r.code, 0, r.out);
+    const launch = JSON.parse(r.out.trim().split(/\r?\n/).at(-1));
+    assert.match(JSON.stringify(launch.args), /--resume.*abc-123/);
+    if (process.platform === "win32") assert.equal(realpathSync(launch.cwd), realpathSync(dir), "the window starts in the repo");
+    else assert.ok(JSON.stringify(launch.args).includes(dir.replace(/\\/g, "/")) || launch.cwd === dir);
+    const bad = orch(dir, ["continue", "x; rm -rf /"], { ORCH_TERMINAL_DRY: "1" });
+    assert.notEqual(bad.code, 0);
+    assert.match(bad.out, /invalid session ID/);
   });
 
   test("init-git makes a plain folder a repository with a first commit, once", () => {

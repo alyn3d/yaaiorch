@@ -1952,3 +1952,150 @@ describe("event types (orch-events.ts)", () => {
     for (const type of listed) assert.ok(ev.EVENT_TYPES.includes(type), `CLAUDE.md lists ${type}, which orch-events.ts does not define`);
   });
 });
+
+describe("goal box mentions (orch-ui/src/mentions.ts)", () => {
+  let m;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    m = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "mentions.ts")).href, import.meta.url);
+  });
+  test("the @word at the caret, never one inside a word", () => {
+    assert.deepEqual(m.mentionAt("fix @src/Ap", 11), { start: 4, query: "src/Ap" });
+    assert.deepEqual(m.mentionAt("@", 1), { start: 0, query: "" });
+    assert.equal(m.mentionAt("mail me@host.com", 16), null);
+    assert.equal(m.mentionAt("fix @src/App.tsx now", 20), null, "past the mention");
+  });
+  test("file name first, then name containing, then path; shorter first", () => {
+    const files = ["src/App.tsx", "src/app/routes.ts", "docs/apps.md", "test/unit.test.mjs", "src/components/Mapper.tsx"];
+    assert.deepEqual(m.matchFiles(files, "app"), ["src/App.tsx", "docs/apps.md", "src/components/Mapper.tsx", "src/app/routes.ts"]);
+    assert.deepEqual(m.matchFiles(files, "SRC/APP/"), ["src/app/routes.ts"]);
+    assert.equal(m.matchFiles(files, "", 2).length, 2);
+    assert.deepEqual(m.matchFiles(files, "zzz"), []);
+    // A group's files carry their role: a root-level name still ranks as a name.
+    assert.deepEqual(m.matchFiles(["backend:server.js", "frontend:src/server-api.ts", "frontend:README.md"], "serv"), [
+      "backend:server.js",
+      "frontend:src/server-api.ts",
+    ]);
+  });
+  test("picking replaces the query and puts the caret after it", () => {
+    assert.deepEqual(m.insertMention("fix @Ap please", 4, 7, "src/App.tsx"), { text: "fix @src/App.tsx please", caret: 17 });
+  });
+  test("attachment names: images only, a safe name, a normal extension", () => {
+    assert.equal(m.attachmentName("Screen Shot 2026.png", "image/png"), "Screen-Shot-2026.png");
+    assert.equal(m.attachmentName("photo.JPEG", "image/jpeg"), "photo.jpg");
+    assert.equal(m.attachmentName("../../evil.png", "image/png"), "evil.png");
+    assert.equal(m.attachmentName("", "image/webp"), "image.webp");
+    assert.equal(m.attachmentName("a.svg", "image/svg+xml"), null, "SVG can carry script");
+    assert.equal(m.attachmentName("a.txt", "text/plain"), null);
+  });
+});
+
+describe("context meter", () => {
+  let rp;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    rp = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "runProgress.ts")).href, import.meta.url);
+  });
+  test("orch: a turn's context, the window by model, and 5% steps", () => {
+    assert.equal(o.contextUsed({ input_tokens: 10, cache_read_input_tokens: 80, cache_creation_input_tokens: 5, output_tokens: 5 }), 100);
+    assert.equal(o.contextUsed({}), undefined);
+    assert.equal(o.contextUsed(null), undefined);
+    assert.equal(o.contextWindow("sonnet"), 200_000);
+    assert.equal(o.contextWindow("claude-sonnet-4-5[1m]"), 1_000_000);
+    assert.equal(o.contextStep(undefined, 1, 200_000), true, "the first reading is always sent");
+    assert.equal(o.contextStep(50_000, 59_000, 200_000), false);
+    assert.equal(o.contextStep(50_000, 60_000, 200_000), true);
+  });
+  test("orch: the stream reader reports usage beside tool activity", () => {
+    const seen = [];
+    const used = [];
+    const read = o.activityReader(
+      (a) => seen.push(a),
+      (u) => used.push(u),
+    );
+    read(
+      JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read" }], usage: { input_tokens: 7, output_tokens: 3 } } }) + "\n",
+    );
+    read(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "hi" }] } }) + "\n");
+    assert.deepEqual(seen, ["read"]);
+    assert.deepEqual(used, [10]);
+  });
+  test("UI: percent, tone and label", () => {
+    assert.deepEqual(rp.contextLevel(90_500, 200_000), { pct: 45, tone: "", label: "91k of 200k tokens" });
+    assert.equal(rp.contextLevel(150_000, 200_000).tone, "warn");
+    assert.equal(rp.contextLevel(180_000, 200_000).tone, "bad");
+    assert.equal(rp.contextLevel(250_000, 1_000_000).label, "250k of 1M tokens");
+    assert.equal(rp.contextLevel(300_000, 200_000).pct, 100);
+  });
+});
+
+describe("continue in Claude Code (orch-login.ts resumeTerminal)", () => {
+  let l;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    l = await tsImport(pathToFileURL(join(root, "orch-login.ts")).href, import.meta.url);
+  });
+  const posix = { file: "claude", pre: [], shell: false, via: "claude" };
+  test("Windows: start without waiting, launched in the repo; the folder never on the command line", () => {
+    const exe = { file: "C:/Program Files/Claude/claude.exe", pre: [], shell: false, via: "" };
+    const w = l.resumeTerminal(exe, undefined, "win32", () => null, "abc-123", "D:/work/my app");
+    assert.equal(w.wait, false);
+    assert.equal(w.cwd, "D:/work/my app");
+    assert.equal(w.args[3], `"start "YAAIORCH: continue in Claude Code" "C:/Program Files/Claude/claude.exe" --resume abc-123"`);
+  });
+  test("macOS and Linux change to the repo first; a bad session ID is refused", () => {
+    const find = (n) => (n === "claude" ? "/usr/local/bin/claude" : n === "xterm" ? "/usr/bin/xterm" : null);
+    const mac = l.resumeTerminal(posix, undefined, "darwin", find, "abc", "/Users/me/it's");
+    assert.match(mac.args[1], /cd '\/Users\/me\/it'.*'s' && exec '\/usr\/local\/bin\/claude' '--resume' 'abc'/);
+    const linux = l.resumeTerminal(posix, "/home/me/p", "linux", find, "abc", "/home/me/repo");
+    assert.deepEqual(linux.args, [
+      "-e",
+      "sh",
+      "-c",
+      "cd '/home/me/repo' && exec 'env' 'CLAUDE_CONFIG_DIR=/home/me/p' '/usr/local/bin/claude' '--resume' 'abc'",
+    ]);
+    assert.throws(() => l.resumeTerminal(posix, undefined, "linux", find, "a b", "/r"), /invalid session ID/);
+    assert.equal(l.manualCommand("win32", ["--resume", "abc"], undefined, "D:/r"), `cd "D:/r"; claude --resume abc`);
+  });
+});
+
+describe("release notes (orch-ui/scripts/release-notes.mjs)", () => {
+  let r;
+  before(async () => {
+    r = await import(pathToFileURL(join(root, "orch-ui", "scripts", "release-notes.mjs")).href);
+  });
+  const log = [
+    "# Changelog",
+    "",
+    "## [Unreleased]",
+    "",
+    "## [1.2.0] - 2026-12-01",
+    "",
+    "### Added",
+    "",
+    "- New thing.",
+    "",
+    "## [1.1.0] - 2026-11-01",
+    "",
+    "- Old thing.",
+    "",
+    "[Unreleased]: https://example.com/compare/v1.2.0...HEAD",
+  ].join("\n");
+  test("the tag's section only, with or without the v", () => {
+    assert.equal(r.notesFor(log, "v1.2.0"), "### Added\n\n- New thing.");
+    assert.equal(r.notesFor(log, "1.1.0"), "- Old thing.", "the last section stops at the link references");
+  });
+  test("a missing or empty section fails instead of shipping blank notes", () => {
+    assert.throws(() => r.notesFor(log, "v9.9.9"), /no "## \[9\.9\.9\]" section/);
+    assert.throws(() => r.notesFor("## [2.0.0]\n\n## [1.0.0]\n- x", "2.0.0"), /empty/);
+  });
+  test("the body ends with the requirements footer", () => {
+    const body = r.releaseBody(log, "v1.2.0");
+    assert.ok(body.startsWith("### Added"));
+    assert.ok(body.includes("**Requirements:**") && body.includes("not code-signed"));
+  });
+  test("the real CHANGELOG has a section for the current version", () => {
+    const version = JSON.parse(readFileSync(join(root, "orch-ui", "package.json"), "utf8")).version;
+    assert.ok(r.notesFor(readFileSync(join(root, "CHANGELOG.md"), "utf8"), version).length > 0);
+  });
+});

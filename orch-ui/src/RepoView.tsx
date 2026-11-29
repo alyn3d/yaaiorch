@@ -4,6 +4,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CircleHelp } from "lucide-react";
 import { PickMenu } from "./PickMenu";
+import { GoalInput } from "./GoalInput";
 import { CHECKS_GOAL, findingFix, findingHelp } from "./findingHelp";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { openExternal } from "./links";
@@ -483,11 +484,11 @@ export const RepoView = memo(function RepoView({
           <BriefBox repo={repo} busy={busy} disabled={badSettings} proposal={session.proposal} call={call} opts={loopOpts} />
         ) : (
           <>
-            <textarea
-              aria-label="Goal"
-              placeholder="Describe a goal, e.g. add a login page with a /auth API (include a Figma link if any). Ctrl+Enter runs it."
+            <GoalInput
+              repo={repo}
+              placeholder="Describe a goal, e.g. add a login page with a /auth API. @ names a file; paste or drop a screenshot. Ctrl+Enter runs it."
               value={goal}
-              onChange={(e) => setGoal(e.target.value)}
+              onChange={setGoal}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !goal.trim()) return;
                 e.preventDefault();

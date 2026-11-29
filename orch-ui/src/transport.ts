@@ -84,6 +84,8 @@ export interface Transport {
   profileLogin(profile: string | null): Promise<void>;
   /** Make the repo folder a Git repository with a first commit (the doctor finding's Initialize Git). */
   initGit(repo: string): Promise<void>;
+  /** Open a terminal on the PC that resumes an agent's Claude Code session in the repo (`orch continue`). */
+  continueSession(repo: string, session: string): Promise<void>;
   /** First-run checks (`orch doctor`) for one repo; `pr`: the repo opens pull requests (`--pr`). */
   doctor(repo: string, pr?: boolean): Promise<Finding[]>;
   browserSetup(repo: string): Promise<BrowserSetup>;
@@ -92,6 +94,10 @@ export interface Transport {
   plugins(repo: string, fresh?: boolean): Promise<Plugin[]>;
   /** Agents and skills discovered for a repo. */
   agents(repo: string): Promise<AgentRoster>;
+  /** The repo's files (tracked and new, not ignored), for @-mentions in the goal box. */
+  files(repo: string): Promise<string[]>;
+  /** Save an image into the repo's .orchestrator/attachments (PC only); returns its path in the repo. */
+  attach(repo: string, file: File): Promise<string>;
   history(repo: string): Promise<HistoryEntry[]>;
   historyRun(repo: string, id: string): Promise<HistoryRecording>;
   /** Fetch a screenshot path reported by orch, scoped to this repo's visual output directory. Returns an object URL. */
@@ -315,6 +321,7 @@ const web: Transport = {
   profileStatus: () => post("profile-status", {}),
   profileLogin: (profile) => post("profile-login", { profile }),
   initGit: (repo) => post("init-git", { repo }),
+  continueSession: (repo, session) => post("continue-session", { repo, session }),
   remoteEnable: (on) => post("remote/enable", { on }),
   remotePairLink: () => post("remote/pair-code", {}),
   remoteDecide: (id, allow, role) => post("remote/decide", { id, allow, role }),
@@ -333,6 +340,20 @@ const web: Transport = {
     const r = await api(`/api/plugins?repo=${encodeURIComponent(repo)}${fresh ? "&fresh=1" : ""}`);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
     return r.json();
+  },
+  async files(repo) {
+    const r = await api(`/api/files?repo=${encodeURIComponent(repo)}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+    return ((await r.json()) as { files: string[] }).files;
+  },
+  async attach(repo, file) {
+    const data = await new Promise<string>((ok, fail) => {
+      const reader = new FileReader();
+      reader.onload = () => ok(String(reader.result).replace(/^data:[^,]*,/, ""));
+      reader.onerror = () => fail(new Error("could not read the image"));
+      reader.readAsDataURL(file);
+    });
+    return ((await post("attach", { repo, name: file.name, type: file.type, data })) as { path: string }).path;
   },
   async agents(repo) {
     const r = await api(`/api/agents?repo=${encodeURIComponent(repo)}`);

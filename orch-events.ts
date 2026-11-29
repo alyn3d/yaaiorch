@@ -85,6 +85,8 @@ export interface OrchEventData {
   approval: Round & { action: string; edited: boolean };
   task_start: Round & { id: number; agent: string; phase: EventPhase; resumed?: number };
   task_activity: Round & { id: number; activity: EventActivity };
+  /** How full the agent's context window is (tokens in its latest turn, of `window`); sent in 5% steps. */
+  task_context: Round & { id: number; used: number; window: number };
   /** `status`: COMPLETE, PARTIAL, FAILED, PHANTOM, UNKNOWN, ERROR, SKIPPED, STOPPED (implementers), PASS or FAIL (QA). */
   task_end: Round & {
     id: number;
@@ -98,6 +100,8 @@ export interface OrchEventData {
     reportTruncated?: boolean;
     cost?: number;
     tokens?: EventTokens;
+    /** The agent's Claude Code session, when it ran in the repo itself (not a worktree): `orch continue` resumes it. */
+    session?: string;
   };
   /** Files changed outside every task's list (`strict`: that fails the round). */
   unowned: Round & { files: string[]; strict: boolean };
@@ -215,6 +219,7 @@ const TYPES: { [K in OrchEventType]: true } = {
   approval: true,
   task_start: true,
   task_activity: true,
+  task_context: true,
   task_end: true,
   unowned: true,
   protected: true,

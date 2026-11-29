@@ -151,6 +151,8 @@ export function reduce(run: RunView | null, ev: OrchEvent): RunView | null {
             updTask(r, ev.id, (t) => (t.status === "running" ? { ...t, activity: [...(t.activity ?? []), { kind: ev.activity, t: ev.t }].slice(-8) } : t)),
           )
         : run;
+    case "task_context":
+      return run && upd(run, ev.round, (r) => updTask(r, ev.id, (t) => ({ ...t, context: { used: ev.used, window: ev.window } })));
     case "task_end":
       return (
         run &&
@@ -165,6 +167,7 @@ export function reduce(run: RunView | null, ev: OrchEvent): RunView | null {
             reportTruncated: ev.reportTruncated,
             cost: ev.cost,
             tokens: ev.tokens,
+            session: ev.session,
             endedAt: ev.t,
           })),
         )
