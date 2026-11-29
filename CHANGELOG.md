@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-11-29
+
 ### Added
 
 - **Continue in Claude Code** on a finished task: opens a terminal in the repo with that agent's conversation (`claude --resume`, new `orch continue SESSION`), so you can take over where it stopped. On the PC only; tasks that ran in a worktree have no button.
@@ -641,7 +643,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/alyn3d/yaaiorch/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/alyn3d/yaaiorch/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/alyn3d/yaaiorch/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/alyn3d/yaaiorch/compare/v0.7.0...v0.7.1
