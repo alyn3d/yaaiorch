@@ -4,6 +4,9 @@
 
 [Project site](https://yaaiorch.dev/) · [Releases](https://github.com/alyn3d/yaaiorch/releases)
 
+<p align="center"><img src="docs/assets/demo.gif" alt="A real YAAIORCH run: a goal is typed, the architect plans it, two agents build the API and the page in parallel, the tests and QA pass, and the round's diff is shown" width="960"></p>
+<p align="center"><sub>A real run, sped up: one goal on a small bookmarks app, passed in round 1 for $0.37 at the economy tier.</sub></p>
+
 YAAIORCH turns a goal into working code by looping AI agents until the code passes your checks.
 An **architect** agent plans the work, **implementer** agents build it in parallel, the orchestrator
 runs your repo's own checks (tests, typecheck, build), and a **QA** agent reviews the result. If
