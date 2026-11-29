@@ -20,7 +20,7 @@ Windows/macOS/Linux desktop app (Tauri).
 > commits, and own what ships. Passing checks only means the code passed _your_ checks: if you
 > can't judge the code, it can't either.
 
-> **Status: early (0.6).** It works end to end and is measured by an eval suite, but expect rough
+> **Status: early (0.7).** It works end to end and is measured by an eval suite, but expect rough
 > edges. Windows is the primary target; Linux and macOS should work but are less tested.
 > Contributions are very welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -111,6 +111,7 @@ Other commands:
 | `orch history --json` / `orch history ID --json` | list recorded goal attempts / read one attempt's events                             |
 | `orch doctor`                                    | check node, claude login, git, a clean tree, leftover checkpoints                   |
 | `orch account [--login]`                         | who claude is logged in as (`CLAUDE_CONFIG_DIR` or `~/.claude`); open a login window |
+| `orch usage`                                     | a fresh 5-hour and weekly usage reading (one tiny Haiku call)                       |
 | `orch rollback`                                  | undo the last unfinished goal (work kept on `orchestrator/discarded-*`)             |
 | `orch prune`                                     | delete old `orchestrator/*` branches                                                |
 | `orch agents`                                    | list the agents and skills the architect can use                                    |
@@ -128,8 +129,14 @@ npm run build
 ORCH_REPO=/path/to/your/repo npm start      # http://localhost:4317
 ```
 
-On Windows `cmd`: `set "ORCH_REPO=C:\path\to\repo" && npm start`. Open more repos with **+ Repo** in the
-UI (or `ORCH_REPOS`, separated by `;` on Windows and `:` elsewhere); they are remembered.
+On Windows `cmd`: `set "ORCH_REPO=C:\path\to\repo" && npm start`. Open more repos with **Open repo** in the
+sidebar (or `ORCH_REPOS`, separated by `;` on Windows and `:` elsewhere); they are remembered.
+
+On a repo's page, type a goal and **Run now** (or **Ctrl+Enter**; while the repo is busy it adds the goal to the
+queue). The goal you are typing is kept per repo across reloads, and clicking the path copies it. While a repo runs or
+waits, a status bar under its header shows the round and its step (or what waits for you), for how long and at what
+cost, with **Stop** (and **Stop after this goal** for a queue). **Live output** starts folded and opens itself when a
+run ends with an error. **Learn repo** and **Share to CLAUDE.md** are in the ⋯ menu.
 Expand **Agent report** on a task card to see its truncated response, or **Round diff** to inspect that round's
 Git changes. Round diffs are also available in the last-run summary; sensitive or unisolatable diffs are hidden.
 Each round's timeline shows observed planning, task, check, browser and QA states; failures and known escalation
@@ -142,12 +149,18 @@ tasks, the observed duration ends when the UI detected the stop or at the last e
 
 ### Several repos at once
 
-Both the browser UI and the desktop app work on several repos in parallel: one **tab per repo**, each
-with its own goal, queue, settings and log, and a status dot (running, waiting, failed, done). The
-**Parallel** field in the header limits how many repos run at the same time (default 2); further starts
-wait for a free slot. With two or more repos open, an **Overview** tab lists them all: what each is doing
+Both the browser UI and the desktop app work on several repos in parallel: each repo has an entry in the
+sidebar (a coloured avatar with a status dot: running, waiting, failed, done) and a page of its own, with its own
+goal, queue, settings and log. **Parallel runs** (the settings button in the sidebar's footer) limits how many repos
+run at the same time (default 2); further starts wait for a free slot. With two or more repos open, **Overview** in
+the sidebar lists them all: what each is doing
 (planning, building, verifying), its goal, round, tasks, cost and queue, with Open and Stop. One run per repo at a time. Repos on the same Claude account draw on the same usage limit, so
 more parallel runs reach it sooner; a limit on one account does not hold repos on another.
+
+Drag a repo in the sidebar to reorder the list (or Alt+↑/↓); the order is remembered. **Mission control** (under
+Overview in the sidebar) shows every repo and group at once, full screen and readable from across the room: a tile per
+repo, running ones first, with progress, what it does now, time and cost, and a tile that waits for you glows amber.
+Click a tile to open that repo, Esc to leave.
 
 The Overview also has a **Work board**: active build tasks, requests needing your input, verification/PRs in review,
 and completed goals from each repo's queue. PR cards stay in review and show their CI status; a passing CI run does
@@ -159,8 +172,10 @@ not mean the PR is approved or merged. Select a card to open its repo.
   is left; when it is used up, new runs wait for the next day and a queue stops before its next goal.
   Today's spend is shown next to it and kept across restarts. Runs that start at the same time can
   overshoot the cap by up to one run's cost.
-- **Usage %.** The header shows how much of your Claude subscription's **5-hour** and **weekly** limits is
-  used (read from each agent call). Under **Limits** you can set **Pause at 5h %** and **Pause at week %**:
+- **Usage %.** The sidebar's footer shows how much of your Claude subscription's **5-hour** and **weekly** limits
+  is used, as bars (read from each agent call and remembered across restarts; the refresh button beside them, or
+  `orch usage`, gets a fresh reading with one tiny Haiku call). Under **Limits** you can set **Pause at 5h usage**
+  and **Pause at week usage**:
   at that point new runs wait and running goals pause before their next agent call until the window
   resets (or stop, with the usage-limit setting on **Stop**). This keeps headroom for your own Claude use.
   It needs a Claude subscription login (API keys report no usage), and a call already running can go a
@@ -184,7 +199,7 @@ and `orch account [--login]` shows (or logs in) the account in use.
 A group runs one goal across a backend repo and a frontend repo. Version 1 is exactly one backend and one frontend.
 In the app, **+ New group** creates one (the two folders, the backend's URL and start command, the frontend's env);
 its page starts a goal, shows the contract, each repo's goal and the step, answers **Approve plan**, stops (both repos
-are parked) and rolls back. While a group runs, its repos show "in group" in their own tabs, with their part of the
+are parked) and rolls back. While a group runs, its repos show "in group" on their own pages, with their part of the
 work, and refuse their own runs. On the command line:
 
 ```
@@ -294,7 +309,7 @@ app bundles (`npm run fetch:node`: the official build for your platform, checked
   ```
 
 - **Learning the repo once.** A short project brief (`.orchestrator/brief.md`: stack, layout, conventions,
-  commands) is written on the first run, or up front with **Learn repo** / `orch learn`, and every later
+  commands) is written on the first run, or up front with **Learn repo** (in a repo's ⋯ menu) / `orch learn`, and every later
   round and goal, and every agent in it, reuses it instead of exploring the repo again. When many files
   have changed since it was written, the next goal's architect checks and corrects it. Fix rounds also see
   what the previous round planned, how each task ended and what changed, and a stuck round with one
@@ -308,7 +323,7 @@ app bundles (`npm run fetch:node`: the official build for your platform, checked
   problems, the built-in one or your own agents (`--reviewers security-reviewer,backend-reviewer`). They run
   next to QA, as independent opinions, and a rejection fails the round; when a check already failed they are
   skipped. One extra call each per round.
-- **Big briefs** (**Big brief** in each repo, or `orch split "<brief>"` / `--brief-file BRIEF.md`): one read-only
+- **Big briefs** (the **Big brief** tab of a repo's goal box, or `orch split "<brief>"` / `--brief-file BRIEF.md`): one read-only
   architect call reads the repo and splits the brief into goals in build order. In the UI you edit the list
   (reorder, change, remove, add), then **Queue** it or **Queue and start** the loop; on the command line it is
   queued at once (`--propose` only shows it, `--start` runs the loop). The whole brief is kept in
@@ -359,10 +374,10 @@ github:LABEL` (and **Loop (watch)** with a label) keeps pulling new issues in, a
   override a config setting.
 - **Visual check screenshots.** Browser captures appear as previews in each round and in replayed run history.
   In run history, **Run again** starts a fresh attempt with the repo's current settings.
-- **New projects** (**+ New project** next to the repo tabs, or `orch new DIR "<spec>"` / `--spec-file SPEC.md`;
-  `--start` runs the loop right away). In the UI you pick the parent folder and a name, paste the spec, optionally
-  a setup command, a remote and a budget, and tick **Start building right away** if you want; the project opens in
-  its own tab. **Remote** (`--remote URL`) is an empty repo you created on GitHub, GitLab, Bitbucket, Codeberg or
+- **New projects** (**New project** in the sidebar, or `orch new DIR "<spec>"` / `--spec-file SPEC.md`;
+  `--start` runs the loop right away). In the UI you pick the parent folder and a name (it shows the folder it will
+  create), paste the spec, optionally a budget, a setup command and a remote (under **More options**), and switch on
+  **Start building** if you want; the project opens as a new repo. **Remote** (`--remote URL`) is an empty repo you created on GitHub, GitLab, Bitbucket, Codeberg or
   any git server: it becomes `origin` and gets the first commit, so pull requests have somewhere to go.
   Otherwise: creates the folder with git, `SPEC.md` and a
   `.gitignore`, uses the spec as the first project brief, and has the architect split it into queued goals (the
@@ -374,7 +389,7 @@ github:LABEL` (and **Loop (watch)** with a label) keeps pulling new issues in, a
   checks whenever a manifest or lock file changed. Folders it creates that git does not ignore (`node_modules/`,
   `.venv/`) are kept out of git. The command runs packages' install scripts with your rights, so use it only for
   projects you would install yourself (`npm install --ignore-scripts` is safer).
-- **Notifications** (**Notify** in the header, off until you turn it on): a desktop notification when a goal
+- **Notifications** (**Notify** under the settings button in the sidebar's footer, off until you turn it on): a desktop notification when a goal
   passes or fails, an agent or plan needs your input, or a run waits for the usage limit or your usage cap, only
   while the window is not in front. The desktop app uses the system's notifications; the browser asks for
   permission when you turn it on.
@@ -416,7 +431,7 @@ github:LABEL` (and **Loop (watch)** with a label) keeps pulling new issues in, a
   your workflows stay protected, so it fixes the code, not the checks), pushes, and waits again.
   `--no-ci-watch` skips the wait.
 - **Tidy notes and share them.** When `notes.md` grows past 5,000 characters, one cheap call merges and prunes
-  it. `orch share` (**Share to CLAUDE.md**) turns the brief and lasting lessons into a section of the repo's
+  it. `orch share` (**Share to CLAUDE.md** in a repo's ⋯ menu) turns the brief and lasting lessons into a section of the repo's
   `CLAUDE.md`, committed on an `orchestrator/claude-md-*` branch for you to review and merge, so teammates and
   their own Claude sessions get it too; your working tree is not touched.
 - **Plugins.** Agents are ordinary `claude -p` calls, so by default they load your Claude Code plugins
@@ -430,8 +445,9 @@ github:LABEL` (and **Loop (watch)** with a label) keeps pulling new issues in, a
   the reset and continues (for `run` and the queue). Choose **Stop** (`--on-limit stop`) to end instead;
   the goal stays pending for later.
 - **Keep computer awake.** So that a run waiting for the reset is still going when it comes, the app keeps the
-  computer from sleeping on its own while a goal, queue, new project or group goal runs (the switch below
-  **Parallel**, on by default; it applies to runs started after you change it). The screen may still turn off,
+  computer from sleeping on its own while a goal, queue, new project or group goal runs (**Keep computer awake**
+  under the settings button in the sidebar's footer, on by default, shown as a coffee cup while it holds; it applies
+  to runs started after you change it). The screen may still turn off,
   and closing a laptop's lid or choosing Sleep still sleeps it. CLI: `--keep-awake` on `run`, `loop`,
   `new --start` and `group run`, or `"keepAwake": true` in config (`--no-keep-awake` turns it off). Windows,
   macOS (`caffeinate`) and Linux with systemd (`systemd-inhibit`); no admin rights needed.

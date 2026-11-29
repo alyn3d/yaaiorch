@@ -45,7 +45,7 @@ and the ARCHITECTURE.md table name every type; `server.ts` imports `COST_EVENTS`
 - `npm run build`: typecheck + Vite build
 - `npm run lint` (ESLint, whole repo, config `orch-ui/eslint.config.mjs`), `npm run format` / `format:check` (Prettier, printWidth 160, `.prettierignore` at the root: code only, never eval fixtures). CI fails on either.
 - Rust: `cd src-tauri && cargo fmt && cargo clippy --all-targets -- -D warnings` (`rustfmt.toml`: max_width 160)
-- `npm test`: 121 end-to-end scenarios (`test/scenarios.test.mjs`, three of them with a real browser) with the fake claude in `test/fake-claude/`, the browser server's request guard (`test/server.test.mjs`), repo group scenarios with two repos (`test/group.test.mjs`) and unit tests of orch.ts helpers, `claude-bin.ts`, `orch-browser.ts` and the UI's `reduce.ts`, `progress.ts`, `notifyText.ts` (`test/unit.test.mjs`, importing orch.ts with `ORCH_NO_MAIN=1`); no tokens. Add a scenario for new loop behaviour.
+- `npm test`: 122 end-to-end scenarios (`test/scenarios.test.mjs`, three of them with a real browser) with the fake claude in `test/fake-claude/`, the browser server's request guard (`test/server.test.mjs`), repo group scenarios with two repos (`test/group.test.mjs`) and unit tests of orch.ts helpers, `claude-bin.ts`, `orch-browser.ts` and the UI's `reduce.ts`, `progress.ts`, `notifyText.ts` (`test/unit.test.mjs`, importing orch.ts with `ORCH_NO_MAIN=1`); no tokens. Add a scenario for new loop behaviour.
 - Rust spawn test (`#[ignore]`d; the app's server runs a goal): `npm run build:orch && npm run build:server`, then `TEST_REPO=<empty dir> SERVER_PATH=<abs path to server.mjs> ORCH_PATH=<abs path to orch.mjs> CLAUDE_BIN=<repo>/test/fake-claude/claude[.cmd] cargo test -- --ignored`
 
 ## Notes

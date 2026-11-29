@@ -5,16 +5,18 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-29
+
 ### Changed
 
 - A busy run costs the app much less. Live output lines are added ten times a second in one batch instead of one render per line, and the log's text is only built while Live output is open. Only the timers redraw every second (the status bar's, the run's, a running task's and the task timeline), instead of the whole repo page, and the run panel skips the redraws new log lines cause.
-- With several repos open, a busy run redraws only its own repo page: the other tabs (hidden or not) no longer redraw on every batch of its output.
+- With several repos open, a busy run redraws only its own repo page: the other repos' pages no longer redraw on every batch of its output.
+- The README describes the 0.7 app: the sidebar instead of repo tabs, the footer's settings and usage bars, the ⋯ menu, the run's status bar, Mission control, reordering repos and `orch usage`.
 
 ### Fixed
 
 - Tall tooltips near the top of the window (Share to CLAUDE.md, the Overview cards) went off screen. A tooltip is now measured first and goes below its element when it does not fit above.
-- The Mission control button's tooltip showed a literal `
-` instead of a heading.
+- The Mission control button's tooltip showed a literal `\n` instead of a heading.
 - Browser checks: a browser that does not open its DevTools port within 20 s (a cold first start on a slow machine or CI runner) is closed and started once more before the check fails.
 - The sidebar's drag handle no longer touches the repo avatar: rows that can be reordered keep a small gutter for it.
 
@@ -603,7 +605,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/alyn3d/yaaiorch/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/alyn3d/yaaiorch/compare/v0.6.7...v0.7.0
 [0.6.7]: https://github.com/alyn3d/yaaiorch/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/alyn3d/yaaiorch/compare/v0.6.5...v0.6.6

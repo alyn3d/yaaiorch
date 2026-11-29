@@ -232,7 +232,7 @@ Task `status` is `COMPLETE`, `PARTIAL`, `FAILED`, `PHANTOM`, `UNKNOWN`, `ERROR`,
 
 ## UI (`orch-ui/`)
 
-The UI works on several repos at once: one **tab per repo**, each with its own goal form, settings,
+The UI works on several repos at once: a sidebar entry and a page per repo, each with its own goal form, settings,
 queue, run panel and log. Each repo has a **session** in the backend: its own `orch` process, log and
 events. One run per repo at a time (agents share that repo's working tree); at most `maxParallel`
 repos run at once (default 2, 1-16) and further starts wait for a free slot, oldest first. The repos on one
