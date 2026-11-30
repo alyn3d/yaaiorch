@@ -59,13 +59,15 @@ export function PluginsPanel({ repo, value, onChange }: { repo: string; value: P
         )}
       </summary>
       <div className="row plugin-head">
-        <label className="check switch" title="Off: agents run without any of your Claude Code plugins">
+        <label className="check switch" title={"Plugins for agents\nOff: agents run without any of your Claude Code plugins"}>
           <input type="checkbox" role="switch" checked={value.on} onChange={(e) => onChange({ ...value, on: e.target.checked })} />
           Plugins for agents
         </label>
         <label
           className="check"
-          title="Hooks from your Claude Code settings and from plugins (SessionStart, UserPromptSubmit, …). Off disables all of them for the agents, including this repo's project hooks."
+          title={
+            "Hooks\nHooks from your Claude Code settings and from plugins (SessionStart, UserPromptSubmit, …). Off disables all of them for the agents, including this repo's project hooks."
+          }
         >
           <input type="checkbox" checked={value.hooks} onChange={(e) => onChange({ ...value, hooks: e.target.checked })} />
           Hooks
@@ -85,7 +87,7 @@ export function PluginsPanel({ repo, value, onChange }: { repo: string; value: P
             const on = value.on && p.enabled && !value.off.includes(p.id);
             return (
               <li key={p.id} className={p.enabled ? "" : "unavailable"}>
-                <label className="check" title={p.enabled ? p.id : `${p.id} is disabled in Claude Code itself`}>
+                <label className="check" title={p.enabled ? p.id : `${p.id}\nDisabled in Claude Code itself`}>
                   <input type="checkbox" checked={on} disabled={!value.on || !p.enabled} onChange={(e) => toggle(p.id, e.target.checked)} />
                   <span className="plugin-name">{p.name}</span>
                 </label>

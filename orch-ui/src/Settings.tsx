@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState } from "react";
+import { tip } from "./tip";
 import { PickMenu, type PickOption } from "./PickMenu";
 import type { Power } from "./types";
 import { DEFAULT_PLUGINS, PluginsPanel, type PluginSettings } from "./Plugins";
@@ -255,7 +256,7 @@ function Option({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className={`option${disabled ? " is-disabled" : ""}`} title={title}>
+    <label className={`option${disabled ? " is-disabled" : ""}`} title={tip(name, title)}>
       <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="option-text">
         <span className="option-name">{name}</span>
@@ -283,7 +284,7 @@ export function SettingsPanel({
   const { error } = modelSpec(settings);
   return (
     <>
-      <div className="pick-field limit-choice" title="What to do when the Claude subscription's usage limit is reached">
+      <div className="pick-field limit-choice" title={"When the usage limit is hit\nWhat to do when the Claude subscription's usage limit is reached"}>
         When the usage limit is hit
         <PickMenu
           label="When the usage limit is hit"
@@ -298,7 +299,7 @@ export function SettingsPanel({
           <Option
             name="Fast path"
             hint="One strong agent tries first; the full loop only if the checks fail."
-            title="Round 1: one agent does the whole goal, judged by the repo's checks; the full loop runs only if that fails. On by default (as good as the full loop in the evals, at about half the cost); Approve plans and the plan critic still get the full loop."
+            title="In round 1 one agent does the whole goal, judged by the repo's checks; the full loop runs only if that fails. On by default (as good as the full loop in the evals, at about half the cost); Approve plans and the plan critic still get the full loop."
             checked={settings.fast}
             onChange={(v) => onChange({ ...settings, fast: v })}
           />
@@ -334,7 +335,7 @@ export function SettingsPanel({
             onChange={(v) => onChange({ ...settings, review: v })}
           />
           {settings.review && (
-            <label className="option-field" title="Your own reviewer agents (from .claude/agents), comma-separated. Empty: the built-in reviewer.">
+            <label className="option-field" title={"Reviewers\nYour own reviewer agents (from .claude/agents), comma-separated. Empty: the built-in reviewer."}>
               Reviewers
               <input
                 placeholder="built-in"

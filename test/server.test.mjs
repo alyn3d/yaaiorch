@@ -375,7 +375,9 @@ if (args[0] === "run" && args.includes("spend")) ev({ type: "task_end", round: 1
 if (args[0] === "chat" && !args.includes("--warm")) console.log(JSON.stringify({ answer: "hi", session: "s1", cost: 0.5 }));
 // A fresh reading: the work profile at 70 % / 30 %, the default account at 12 % (no weekly window).
 const soon = Date.now() + 3600000;
-if (args[0] === "usage") console.log(JSON.stringify(dir ? { fiveHour: { pct: 70, resetsAt: soon }, week: { pct: 30, resetsAt: soon }, cost: 0.25 } : { fiveHour: { pct: 12, resetsAt: soon }, cost: 0.25 }));
+// --free (the server's own refresh at start) costs nothing, as Claude Code's /usage.
+const cost = args.includes("--free") ? 0 : 0.25;
+if (args[0] === "usage") console.log(JSON.stringify(dir ? { fiveHour: { pct: 70, resetsAt: soon }, week: { pct: 30, resetsAt: soon }, cost } : { fiveHour: { pct: 12, resetsAt: soon }, cost }));
 if (args[0] === "account") {
   if (args.includes("--login") && dir) writeFileSync(join(dir, "in"), "1");
   const loggedIn = !dir || existsSync(join(dir, "in"));
@@ -430,6 +432,19 @@ if (args[0] === "account") {
       await new Promise((r) => setTimeout(r, 100));
     }
   };
+
+  test("at start, every account's usage is read with the free refresh, at no cost", async () => {
+    let g;
+    for (let i = 0; i < 100 && !(g = (await stateOf()).global).usage.fiveHour; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(g.usage.fiveHour.pct, 12);
+    assert.equal(g.budget.spent, 0);
+    const usageCalls = called().filter((c) => c.args[0] === "usage");
+    assert.deepEqual(
+      usageCalls.map((c) => [c.args, c.dir]),
+      [[["usage", "--free"], null]],
+      "the default account only: no profiles yet",
+    );
+  });
 
   test("profiles are checked, get a folder of their own, and are remembered", async () => {
     for (const bad of [[{ id: "Work" }], [{ id: "w" }, { id: "w" }], [{ id: "w", configDir: "relative/dir" }], "nope"]) {

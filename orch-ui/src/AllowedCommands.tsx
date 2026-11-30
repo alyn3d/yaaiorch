@@ -60,7 +60,7 @@ export function AllowedCommands({ repo, busy }: { repo: string; busy: boolean })
                   {any && " …"}
                 </code>
                 {any && (
-                  <span className="badge warn" title="Any command starting with these words runs without asking">
+                  <span className="badge warn" title={"Any arguments\nAny command starting with these words runs without asking"}>
                     any arguments
                   </span>
                 )}

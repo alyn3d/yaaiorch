@@ -148,7 +148,12 @@ export function GroupView({
               <button onClick={() => setConfirm("")}>Cancel</button>
             </>
           ) : (
-            <button className="danger" disabled={busy} title="Deletes the group's config; both repos stay as they are" onClick={() => setConfirm("remove")}>
+            <button
+              className="danger"
+              disabled={busy}
+              title={"Remove\nDeletes the group's config; both repos stay as they are"}
+              onClick={() => setConfirm("remove")}
+            >
               Remove…
             </button>
           )}
@@ -273,15 +278,15 @@ export function GroupView({
             Power
             <PickMenu label="Power" value={opts.power} options={POWER_OPTIONS} onPick={(v) => setOpts({ ...opts, power: v as Power })} />
           </div>
-          <label title="Rounds per repo run">
+          <label title={"Rounds\nRounds per repo run"}>
             Rounds
             <input type="number" min={1} max={20} value={opts.maxRounds} onChange={(e) => setOpts({ ...opts, maxRounds: Number(e.target.value) })} />
           </label>
-          <label title="Stop once the whole group run has cost this much (USD), split between the repos. Empty: no limit.">
+          <label title={"Max $\nStop once the whole group run has cost this much (USD), split between the repos. Empty: no limit."}>
             Max $
             <input type="number" min={0} step={0.5} placeholder="none" value={opts.maxCost} onChange={(e) => setOpts({ ...opts, maxCost: e.target.value })} />
           </label>
-          <div className="pick-field" title="On a Claude usage limit: wait for the reset and carry on, or park both repos' work and stop">
+          <div className="pick-field" title={"On limit\nOn a Claude usage limit: wait for the reset and carry on, or park both repos' work and stop"}>
             On limit
             <PickMenu
               label="On limit"
@@ -295,7 +300,9 @@ export function GroupView({
           </div>
           <div
             className="pick-field"
-            title="Where the work lands: commits on each repo's current branch, a group branch per repo (the current branches never move), or those branches pushed with a pull request each, linked to the other"
+            title={
+              "Lands as\nWhere the work lands: commits on each repo's current branch, a group branch per repo (the current branches never move), or those branches pushed with a pull request each, linked to the other"
+            }
           >
             Lands as
             <PickMenu
@@ -309,10 +316,10 @@ export function GroupView({
               onPick={(v) => setOpts({ ...opts, land: v as GroupOpts["land"] })}
             />
           </div>
-          <label className="check" title="Show the coordinator's contract and goals before anything is built">
+          <label className="check" title={"Approve plan\nShow the coordinator's contract and goals before anything is built"}>
             <input type="checkbox" checked={opts.approvePlan} onChange={(e) => setOpts({ ...opts, approvePlan: e.target.checked })} /> Approve plan
           </label>
-          <label className="check" title="Each repo's first round is one strong agent judged by the checks (falls back to the full loop)">
+          <label className="check" title={"Fast path\nEach repo's first round is one strong agent judged by the checks (falls back to the full loop)"}>
             <input type="checkbox" checked={opts.fast} onChange={(e) => setOpts({ ...opts, fast: e.target.checked })} /> Fast path
           </label>
           <span className="spacer" />
@@ -378,7 +385,7 @@ export function GroupView({
           <button
             className="danger"
             disabled={!busy}
-            title="The group stops and parks both repos' work on orchestrator/interrupted-group-* branches"
+            title={"Stop\nThe group stops and parks both repos' work on orchestrator/interrupted-group-* branches"}
             onClick={() => call("stop")}
           >
             {state.queued && !state.running ? "Cancel" : "Stop"}
@@ -421,7 +428,7 @@ function GroupRunCard({
         </h3>
         <span className={`badge ${status === "running" ? "running" : status === "passed" ? "done" : "failed"}`}>{status}</span>
         <span className="spacer" />
-        <span className="cost" title="The coordinator's calls; each repo's own cost shows in its tab">
+        <span className="cost" title={"Coordinator cost\nThe coordinator's calls; each repo's own cost shows in its tab"}>
           coordinator {usd(run.cost)}
         </span>
       </div>
@@ -619,7 +626,7 @@ function GroupApproval({ a, onAnswer }: { a: NonNullable<Group["approval"]>; onA
         <input placeholder="What should change?" value={reason} onChange={(e) => setReason(e.target.value)} />
         <button
           disabled={busy || !reason.trim()}
-          title="The coordinator plans again with your reason; the group waits for you again"
+          title={"Send back\nThe coordinator plans again with your reason; the group waits for you again"}
           onClick={() => answer({ reject: reason.trim() })}
         >
           Send back

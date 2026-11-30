@@ -31,6 +31,7 @@ export function MissionControl({
   sessions,
   keys,
   global,
+  accounts = [],
   onOpen,
   onClose,
 }: {
@@ -38,6 +39,8 @@ export function MissionControl({
   /** Repos, then groups (their run dirs). */
   keys: string[];
   global: Global;
+  /** The Claude accounts (profile id, "" the default) with their names; empty without profiles. */
+  accounts?: { key: string; name: string }[];
   onOpen(key: string): void;
   onClose(): void;
 }) {
@@ -69,6 +72,10 @@ export function MissionControl({
     .sort((a, b) => a.rank - b.rank);
   const running = tiles.filter((t) => t.s.state.running).length;
   const waiting = tiles.filter((t) => t.s.state.queued || needsYou(t.s.run)).length;
+  // With several Claude accounts: one pair of bars and the day's spend per account, and the total spend above.
+  const perAccount = accounts.filter((a) => global.accounts?.[a.key]).map((a) => ({ ...a, limits: global.accounts![a.key] }));
+  const multi = perAccount.length > 1;
+  const spentToday = multi ? perAccount.reduce((sum, a) => sum + a.limits.budget.spent, 0) : global.budget.spent;
 
   return (
     <div className="mission" role="dialog" aria-modal="true" aria-label="Mission control">
@@ -76,13 +83,27 @@ export function MissionControl({
         <div>
           <h2>Mission control</h2>
           <p className="muted">
-            {running} running · {waiting} waiting · {usd(global.budget.spent)} today
+            {running} running · {waiting} waiting · {usd(spentToday)} today{multi ? ` on ${perAccount.length} accounts` : ""}
           </p>
         </div>
         <span className="spacer" />
-        <div className="mission-usage">
-          <UsageBars usage={global.usage} caps={global.usageCap} now={now} />
-        </div>
+        {multi ? (
+          <div className="mission-usage is-multi">
+            {perAccount.map((a) => (
+              <div key={a.key} className="mission-account">
+                <div className="mission-account-head">
+                  <span className="mission-account-name">{a.name}</span>
+                  <span>{usd(a.limits.budget.spent)} today</span>
+                </div>
+                <UsageBars usage={a.limits.usage} caps={global.usageCap} now={now} account={a.name} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mission-usage">
+            <UsageBars usage={global.usage} caps={global.usageCap} now={now} />
+          </div>
+        )}
         {document.fullscreenEnabled && (
           <button
             className="ghost icon-button"

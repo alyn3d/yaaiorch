@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState } from "react";
+import { tip } from "./tip";
 import { MoreHorizontal } from "lucide-react";
 
 export type MoreItem = { label: string; title?: string; disabled?: boolean; icon?: React.ReactNode; onClick: () => void };
@@ -55,7 +56,7 @@ export function MoreMenu({ label, items }: { label: string; items: MoreItem[] })
               key={it.label}
               role="menuitem"
               disabled={it.disabled}
-              title={it.title}
+              title={it.title ? tip(it.label, it.title) : undefined}
               onClick={() => {
                 setOpen(false);
                 it.onClick();

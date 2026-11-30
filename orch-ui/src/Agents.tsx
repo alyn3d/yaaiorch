@@ -228,8 +228,8 @@ export function AgentsPage({ repos, repo, onRepoChange }: { repos: string[]; rep
                         className="check switch agent-enabled"
                         title={
                           roleOf(agent.name)
-                            ? `Used in the ${roleOf(agent.name)} role; unswap it first`
-                            : "Off: the architect never gives this agent a task in this repo"
+                            ? `In use\nUsed in the ${roleOf(agent.name)} role; unswap it first.`
+                            : "Use in this repo\nOff: the architect never gives this agent a task in this repo."
                         }
                       >
                         <input

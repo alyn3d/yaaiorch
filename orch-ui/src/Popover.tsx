@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { tip } from "./tip";
 
 /**
  * A small button that opens a panel above it (the sidebar footer's settings). A click outside or Escape closes it and
@@ -51,7 +52,7 @@ export function Popover({
         type="button"
         className={`ghost icon-button${open ? " is-open" : ""}`}
         aria-label={label}
-        title={title ?? label}
+        title={tip(label, title)}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((o) => !o)}

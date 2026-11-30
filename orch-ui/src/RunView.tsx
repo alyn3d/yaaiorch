@@ -48,7 +48,7 @@ export function TokenCount({ tokens }: { tokens?: TokenUsage }) {
   return (
     <span
       className="cost token-count"
-      title={`Input includes cache reads and writes. Cache read: ${tokenNumber.format(tokens.cacheRead)}; cache creation: ${tokenNumber.format(tokens.cacheCreation)}.`}
+      title={`Tokens\nInput includes cache reads and writes. Cache read: ${tokenNumber.format(tokens.cacheRead)}; cache creation: ${tokenNumber.format(tokens.cacheCreation)}.`}
     >
       {tokenNumber.format(tokens.input)} in · {tokenNumber.format(tokens.output)} out
     </span>
@@ -169,7 +169,7 @@ function ContextMeter({ used, window }: { used: number; window: number }) {
   return (
     <span
       className={`context-meter ${c.tone}`}
-      title={`Context: ${c.label}
+      title={`Context ${c.label}
 How much of the agent's context window its conversation fills. Past about 80% an agent starts losing track of earlier details (Claude Code compacts it); a smaller goal or task helps.`}
     >
       <span className="context-bar" aria-hidden>
@@ -192,7 +192,7 @@ function Task({ t, repo }: { t: TaskView; repo: string }) {
         <span className="agent">{t.agent}</span>
         <span className={`badge ${tone(t.status)}`}>{t.status.toLowerCase()}</span>
         {t.resumed !== undefined && (
-          <span className="badge" title={`Continued this agent's session from round ${t.resumed}`}>
+          <span className="badge" title={`Resumed\nContinued this agent's session from round ${t.resumed}`}>
             resumed
           </span>
         )}
@@ -287,8 +287,8 @@ function TaskTimeline({ tasks, live, round }: { tasks: TaskView[]; live: boolean
               className="timeline-time"
               title={
                 task.status === "STOPPED"
-                  ? "Start offset · observed duration until the stop was detected or the last recorded event · status"
-                  : "Start offset from the first task · duration · status"
+                  ? "Timing\nStart offset · observed duration until the stop was detected or the last recorded event · status"
+                  : "Timing\nStart offset from the first task · duration · status"
               }
             >
               +{fmt(offset)} · {knownEnd ? `${fmt(end - start)}${running ? " so far" : task.status === "STOPPED" ? " observed" : ""}` : "end not recorded"} ·{" "}
@@ -379,7 +379,7 @@ function Approval({ a, onAnswer }: { a: NonNullable<Run["approval"]>; onAnswer: 
         <input placeholder="What should change?" value={reason} onChange={(e) => setReason(e.target.value)} />
         <button
           disabled={busy || !reason.trim()}
-          title="The architect plans again with your reason; the run waits for you again"
+          title={"Send back\nThe architect plans again with your reason; the run waits for you again"}
           onClick={() => answer({ reject: reason.trim() })}
         >
           Send back
@@ -480,7 +480,7 @@ export const RunPanel = memo(function RunPanel({
           {run.dryRun && run.status === "passed" ? "plan only" : run.status}
         </span>
         <span className="spacer" />
-        <span className="cost" title="Cost of agent calls in this goal">
+        <span className="cost" title={"Goal cost\nAgent calls in this goal, and its Max $ if set"}>
           <CountUp value={run.cost} format={money} />
           {run.maxCost !== undefined ? ` / ${money(run.maxCost)}` : ""}
         </span>
@@ -555,7 +555,7 @@ export const RunPanel = memo(function RunPanel({
       {run.pr?.pushed && !run.pr.link && <p className="muted">Pushed {run.branch?.name ?? "the branch"} to origin; open the pull request on your git host.</p>}
       {run.pr?.error && <p className="note">No pull request: {run.pr.error}</p>}
       {run.ci && (
-        <p className={run.ci.state === "pass" ? "muted" : "note"} title="The pull request's CI checks on GitHub">
+        <p className={run.ci.state === "pass" ? "muted" : "note"} title={"CI\nThe pull request's CI checks on GitHub"}>
           CI:{" "}
           {run.ci.state === "pass"
             ? "checks pass"
@@ -573,12 +573,12 @@ export const RunPanel = memo(function RunPanel({
               Round {r.round}/{run.maxRounds}
             </strong>
             {r.power && (
-              <span className="badge" title="Power tier for this round">
+              <span className="badge" title={"Power\nThe power tier for this round"}>
                 {r.power}
               </span>
             )}
             {r.mode === "direct" && (
-              <span className="badge" title="Fast path: one agent did the whole goal">
+              <span className="badge" title={"Fast path\nOne agent did the whole goal"}>
                 direct
               </span>
             )}
@@ -586,7 +586,7 @@ export const RunPanel = memo(function RunPanel({
             {r.passed !== undefined && <span className={`badge ${r.passed ? "done" : "failed"}`}>{r.passed ? "Round passed" : "Round failed"}</span>}
             <span className="spacer" />
             {r.cost !== undefined && (
-              <span className="cost" title="Cost of this round">
+              <span className="cost" title={"Round cost\nAgent calls in this round"}>
                 {money(r.cost)}
               </span>
             )}
@@ -625,7 +625,7 @@ export const RunPanel = memo(function RunPanel({
             </div>
           )}
           {r.models && (
-            <p className="cost" title="Model used per role in this round">
+            <p className="cost" title={"Models\nThe model used per role in this round"}>
               {Object.entries(r.models)
                 .map(([role, model]) => `${role}: ${model}`)
                 .join(" · ")}
@@ -663,7 +663,7 @@ export const RunPanel = memo(function RunPanel({
                   <span
                     key={c.name}
                     className={`badge ${c.ok ? "done" : "failed"}`}
-                    title={`${c.gate ? "Gate check (agents cannot run it): " : ""}${c.command} (${fmt(c.ms)})`}
+                    title={`${c.gate ? `Gate check ${c.name}\nAgents cannot run it. ` : `Check ${c.name}\n`}${c.command} (${fmt(c.ms)})`}
                   >
                     {c.gate ? `gate · ${c.name}` : c.name}
                     {c.ok ? "" : ` exit ${c.code}`}
@@ -673,7 +673,7 @@ export const RunPanel = memo(function RunPanel({
                 <span className="muted">none configured</span>
               )}
               {r.gateSkipped?.map((name) => (
-                <span key={`gate-${name}`} className="badge" title="Gate check not run: an earlier check failed">
+                <span key={`gate-${name}`} className="badge" title={"Gate check not run\nAn earlier check failed"}>
                   gate · {name} skipped
                 </span>
               ))}

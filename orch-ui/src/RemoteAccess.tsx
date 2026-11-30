@@ -170,7 +170,9 @@ export function RemoteAccess({ remote, guard }: { remote: RemoteStatus | null; g
                 <span className="spacer" />
                 <label
                   className="check switch"
-                  title="Control: start and stop runs, approve plans, answer agents, allow commands. Without it the device only views. Paths on this PC, limits and remote access always stay here."
+                  title={
+                    "Control\nStart and stop runs, approve plans, answer agents, allow commands. Without it the device only views. Paths on this PC, limits and remote access always stay here."
+                  }
                 >
                   <input
                     type="checkbox"

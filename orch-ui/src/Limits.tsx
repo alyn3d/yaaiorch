@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState } from "react";
+import { tip } from "./tip";
 import { RefreshCw } from "lucide-react";
 import type { AccountLimits, Global, UsageWindow } from "./types";
 import { usd } from "./repoStatus";
@@ -48,7 +49,7 @@ function LimitField({
     if (v === null || (Number.isFinite(v) && v >= min && v <= max)) onSave(v);
   };
   return (
-    <label title={title}>
+    <label title={tip(label, title)}>
       {label}
       <input
         className="limit"
@@ -92,8 +93,8 @@ export function Limits({ g, onBudget, onCap }: { g: Global; onBudget: (v: number
   }, [open]);
   return (
     <details className="limits" ref={box} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary title="Today's spend, the daily budget and the usage caps">
-        <span className={`meter ${overBudget ? "over" : ""}`} title="Spent today (local day)">
+      <summary title={"Limits\nToday's spend, the daily budget and the usage caps"}>
+        <span className={`meter ${overBudget ? "over" : ""}`} title={"Spent today\nSince midnight, local time"}>
           {usd(g.budget.spent)}
           {g.budget.limit !== null ? <span className="muted">/{usd(g.budget.limit)}</span> : null}
         </span>
@@ -145,7 +146,7 @@ export function UsageBars({
   caps: Global["usageCap"];
   now: number;
   account?: string;
-  /** Ask for a fresh reading (a tiny agent call); the new numbers arrive with the next global state. */
+  /** Ask for a fresh reading (`orch usage`); the new numbers arrive with the next global state. */
   onRefresh?: () => Promise<unknown>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -157,9 +158,10 @@ export function UsageBars({
         const pct = live ? Math.max(0, Math.min(100, u!.pct)) : 0;
         const cap = caps[w.key];
         const tone = !live ? "" : (cap !== null && pct >= cap) || pct >= 90 ? "over" : (cap !== null && pct >= cap - 10) || pct >= 75 ? "near" : "";
+        const head = `Claude ${w.label} usage${account ? ` on ${account}` : ""}`;
         const title = live
-          ? `Claude ${w.label} usage${account ? ` on ${account}` : ""}: ${Math.round(pct)}%, resets ${clock(u!.resetsAt)}${cap !== null ? `. Runs pause at ${cap}%.` : ""}`
-          : `No ${w.label} reading yet${account ? ` on ${account}` : ""}: it shows after the next agent call${onRefresh ? ", or press refresh" : ""} (Claude subscriptions only).`;
+          ? tip(head, `${Math.round(pct)}% used, resets ${clock(u!.resetsAt)}.${cap !== null ? ` Runs pause at ${cap}%.` : ""}`)
+          : tip(head, `No reading yet: it shows after the next agent call${onRefresh ? ", or press refresh" : ""} (Claude subscriptions only).`);
         return (
           <div key={w.key} className={`usage-bar ${tone}`} title={title}>
             <span className="usage-name">{w.short}</span>
@@ -181,7 +183,7 @@ export function UsageBars({
         className="ghost icon-button usage-refresh"
         aria-label="Refresh usage"
         title={`Refresh usage${account ? ` on ${account}` : ""}
-Asks Claude (Haiku) for one word to get a fresh reading: a fraction of a cent.`}
+Reads Claude Code's own /usage: free. An older Claude Code asks Haiku for one word instead (a fraction of a cent).`}
         disabled={busy}
         aria-busy={busy}
         onClick={async () => {

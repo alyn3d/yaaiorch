@@ -155,6 +155,49 @@ describe("parseReset", () => {
     assert.equal(o.parseReset("You've hit your limit"), undefined);
     assert.equal(o.parseReset("resets 25:00"), undefined);
   });
+
+  test("a date: this year, or next year once it is more than a day past", () => {
+    const now = Date.UTC(2026, 10, 30, 12, 0); // Nov 30 2026, 14:00 in Bucharest
+    assert.equal(o.parseReset("resets Dec 1, 9:59pm (Europe/Bucharest)", now), Date.UTC(2026, 11, 1, 19, 59));
+    assert.equal(o.parseReset("resets Jan 2, 9am (Europe/London)", Date.UTC(2026, 11, 30)), Date.UTC(2027, 0, 2, 9));
+    // Across a DST change: Bucharest is UTC+3 on Mar 30 though it is UTC+2 now.
+    assert.equal(o.parseReset("resets Mar 30, 10:00am (Europe/Bucharest)", Date.UTC(2027, 2, 25)), Date.UTC(2027, 2, 30, 7));
+    assert.equal(o.parseReset("resets Foo 3, 9pm"), undefined);
+    assert.equal(o.parseReset("resets Dec 40, 9pm"), undefined);
+  });
+});
+
+describe("parseUsageText", () => {
+  const now = Date.UTC(2026, 10, 30, 12, 0);
+  // `claude -p /usage`, as CLI 2.1.322 prints it.
+  const real = [
+    "You are currently using your subscription to power your Claude Code usage",
+    "",
+    "Current session: 7% used · resets Nov 30, 10:49pm (Europe/Bucharest)",
+    "Current week (all models): 83% used · resets Dec 1, 9:59pm (Europe/Bucharest)",
+    "",
+    "What's contributing to your usage?",
+    "Last 24h · 539 requests · 22 sessions",
+    "  88%  Start fresh when you switch tasks · run /clear",
+  ].join("\n");
+
+  test("the session and the all-models week, with their reset times", () => {
+    assert.deepEqual(o.parseUsageText(real, now), {
+      fiveHour: { pct: 7, resetsAt: Date.UTC(2026, 10, 30, 20, 49) },
+      week: { pct: 83, resetsAt: Date.UTC(2026, 11, 1, 19, 59) },
+    });
+  });
+
+  test("a per-model week is not the weekly window; one window alone is enough", () => {
+    const t = "Current session: 12.5% used · resets 3pm (Europe/London)\nCurrent week (Sonnet only): 99% used · resets Dec 3, 1am (Europe/London)";
+    assert.deepEqual(o.parseUsageText(t, now), { fiveHour: { pct: 12.5, resetsAt: Date.UTC(2026, 10, 30, 15) } });
+  });
+
+  test("nothing it can read: null", () => {
+    assert.equal(o.parseUsageText("OK", now), null);
+    assert.equal(o.parseUsageText("Current session: 7% used", now), null, "no reset time");
+    assert.equal(o.parseUsageText("Current session: lots used · resets 3pm", now), null);
+  });
 });
 
 describe("failureKey, verdicts and reviews", () => {
@@ -728,6 +771,22 @@ describe("Claude accounts page helpers (orch-ui/src/accountText.ts)", () => {
     assert.match(a.loginText({ id: "w", loggedIn: true, pending: true }).text, /login window open/);
     assert.equal(a.loginText(undefined).text, "not checked yet");
     assert.equal(a.loginText({ id: "w", loggedIn: null }).text, "login status unknown");
+  });
+});
+
+describe("tooltip heading (orch-ui/src/tip.ts)", () => {
+  let tip;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    tip = (await tsImport(pathToFileURL(join(root, "orch-ui", "src", "tip.ts")).href, import.meta.url)).tip;
+  });
+
+  test("a heading line above the description; a description with its own heading, or none, as it is", () => {
+    assert.equal(tip("Rounds", "Rounds per repo run"), "Rounds\nRounds per repo run");
+    assert.equal(tip("Claude account", "Agent M\nIts own heading"), "Agent M\nIts own heading");
+    assert.equal(tip("Settings"), "Settings");
+    assert.equal(tip("Settings", ""), "Settings");
+    assert.equal(tip("Close", "Close"), "Close");
   });
 });
 

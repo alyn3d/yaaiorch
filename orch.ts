@@ -117,7 +117,8 @@ const USAGE = `YAAIORCH (Yet Another AI Orchestrator) CLI. Run from the target r
   orch answer ID        answer an agent's question with text from stdin
   orch decide ID allow|deny|always|prefix   answer a shell command an agent wants to run (--commands)
   orch allow [--json] [--remove RULE]   list the repo's always-allowed commands (config allow), or remove one
-  orch usage            a fresh 5-hour and weekly usage reading (one tiny Haiku call): {"fiveHour"?, "week"?, "cost"}
+  orch usage [--free]   a fresh 5-hour and weekly usage reading: {"fiveHour"?, "week"?, "cost"}. Claude Code's
+                        /usage (free), else one tiny Haiku call; --free never makes that call (no readings instead)
   orch chat             ask Agent M (Haiku, read-only) about your setup and repos: {"question", "session"?, "repos"?, "running"?}
                         as JSON on stdin; prints {"answer", "session", "cost"}. --warm: only gather the machine status
                         (cached 10 minutes) so the next question is quick
@@ -1465,8 +1466,11 @@ const LIMIT_RE = /\b(?:hit|reached) your [^\n.]{0,40}?limit\b/i;
 const isFatal = (e: unknown): e is BudgetExceeded | UsageLimit | QuestionResumeError =>
   e instanceof BudgetExceeded || e instanceof UsageLimit || e instanceof QuestionResumeError;
 
-/** Wall-clock time h:mm in an IANA zone, as epoch ms, today or tomorrow (whichever is next). */
-function nextWallTime(h: number, min: number, zone: string | undefined, now = Date.now()): number {
+/**
+ * Wall-clock time h:mm in an IANA zone, as epoch ms: today or tomorrow (whichever is next), or on `date`
+ * (month 0-11, day) of this year, next year if that was more than a day ago (a "Jan 2" read on Dec 30).
+ */
+function nextWallTime(h: number, min: number, zone: string | undefined, now = Date.now(), date?: { month: number; day: number }): number {
   let offset = (_t: number) => -new Date(_t).getTimezoneOffset() * 60_000; // local zone
   if (zone) {
     try {
@@ -1488,22 +1492,57 @@ function nextWallTime(h: number, min: number, zone: string | undefined, now = Da
       /* unknown zone: use the local one */
     }
   }
-  const off = offset(now);
-  const wall = new Date(now + off); // UTC fields of this are the wall time in the zone
-  let target = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(), h, min) - off;
-  if (target <= now) target += 86_400_000;
+  const wall = new Date(now + offset(now)); // UTC fields of this are the wall time in the zone
+  // The zone's offset at the target itself, which may differ from now's across a DST change.
+  const at = (y: number, mo: number, d: number) => {
+    const guess = Date.UTC(y, mo, d, h, min);
+    return guess - offset(guess - offset(guess));
+  };
+  if (date) {
+    const target = at(wall.getUTCFullYear(), date.month, date.day);
+    return target < now - 86_400_000 ? at(wall.getUTCFullYear() + 1, date.month, date.day) : target;
+  }
+  let target = at(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate());
+  if (target <= now) target = at(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + 1);
   return target;
 }
 
-/** "resets 1:30am (Europe/London)", "resets 14:00" -> epoch ms; undefined if there is no time in the text. */
-function parseReset(text: string): number | undefined {
-  const m = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([^)]+)\))?/i.exec(text);
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/**
+ * "resets 1:30am (Europe/London)", "resets 14:00", "resets Dec 1, 9:59pm (Europe/Bucharest)" -> epoch ms;
+ * undefined if there is no time in the text.
+ */
+function parseReset(text: string, now = Date.now()): number | undefined {
+  const m = /resets?\s+(?:at\s+)?(?:(?:on\s+)?([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([^)]+)\))?/i.exec(text);
   if (!m) return undefined;
-  let h = Number(m[1]);
-  const min = Number(m[2] ?? 0);
-  if (m[3]) h = (h % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0);
+  const month = m[1] ? MONTHS.indexOf(m[1].toLowerCase()) : undefined;
+  const day = Number(m[2]);
+  if (month === -1 || (month !== undefined && !(day >= 1 && day <= 31))) return undefined;
+  let h = Number(m[3]);
+  const min = Number(m[4] ?? 0);
+  if (m[5]) h = (h % 12) + (m[5].toLowerCase() === "pm" ? 12 : 0);
   if (h > 23 || min > 59) return undefined;
-  return nextWallTime(h, min, m[4]?.trim());
+  return nextWallTime(h, min, m[6]?.trim(), now, month === undefined ? undefined : { month, day });
+}
+
+/**
+ * The text of `claude -p /usage` (a local command: no model call, no cost): "Current session: 7% used · resets
+ * …" and "Current week (all models): 83% used · resets …", as `usage` readings. A per-model week ("Sonnet only")
+ * is not the weekly window. Null unless at least one window has both a percentage and a reset time.
+ */
+function parseUsageText(text: string, now = Date.now()): Partial<Record<Window, { pct: number; resetsAt: number }>> | null {
+  const out: Partial<Record<Window, { pct: number; resetsAt: number }>> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*Current (session|week)(?:\s*\(([^)]*)\))?\s*:\s*(\d+(?:\.\d+)?)\s*% used\b(.*)$/i.exec(line);
+    if (!m) continue;
+    if (m[2] && !/^all\b/i.test(m[2].trim())) continue;
+    const w: Window = m[1].toLowerCase() === "session" ? "fiveHour" : "week";
+    const resetsAt = parseReset(m[4], now);
+    if (out[w] || resetsAt === undefined) continue;
+    out[w] = { pct: Number(m[3]), resetsAt };
+  }
+  return out.fiveHour || out.week ? out : null;
 }
 
 function usageLimit(text: string): UsageLimit | null {
@@ -2241,34 +2280,13 @@ async function chat(warm = false): Promise<void> {
   );
 }
 
-/**
- * `orch usage`: a fresh reading of the subscription's 5-hour and weekly usage. The CLI only reports it alongside a
- * reply, so this asks Haiku for one word (no tools, no MCP servers) and prints {fiveHour?, week?, cost}. An API-key
- * login reports no windows: then neither is set.
- */
-async function usageNow(): Promise<void> {
-  const dir = chatDir();
-  mkdirSync(dir, { recursive: true });
-  const args = [
-    "-p",
-    "--model",
-    CHAT_MODEL,
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--permission-mode",
-    "default",
-    "--disallowedTools",
-    "Bash,PowerShell,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Read,Grep,Glob,Task",
-    "--strict-mcp-config",
-    "--max-budget-usd",
-    "0.05",
-  ];
-  const out = await new Promise<string>((resolveOut, rejectOut) => {
-    const p = spawnClaude(args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+/** Run claude with `args`, `input` on stdin; its stdout. Killed after `timeoutMs`. */
+function claudeOutput(args: string[], input: string, cwd: string, timeoutMs: number): Promise<string> {
+  return new Promise<string>((resolveOut, rejectOut) => {
+    const p = spawnClaude(args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
     let text = "";
     let err = "";
-    const timer = setTimeout(() => killTree(p), 60_000);
+    const timer = setTimeout(() => killTree(p), timeoutMs);
     p.stdout?.setEncoding("utf8").on("data", (d: string) => (text += d));
     p.stderr?.setEncoding("utf8").on("data", (d: string) => (err += d));
     p.on("error", (e) => (clearTimeout(timer), rejectOut(e)));
@@ -2277,12 +2295,56 @@ async function usageNow(): Promise<void> {
       if (!text.trim() && code !== 0) return rejectOut(new Error(clip(oneLine(err) || `claude exited ${code}`, 300)));
       resolveOut(text);
     });
-    p.stdin?.end("Reply with the single word OK.");
+    p.stdin?.end(input);
   });
+}
+
+/**
+ * `orch usage`: a fresh reading of the subscription's 5-hour and weekly usage, printed as {fiveHour?, week?, cost}.
+ * First `claude -p /usage`, a local command (free, under a second), whose text `parseUsageText` reads. If that
+ * gives nothing (an older CLI, changed wording, an API-key login), it asks Haiku for one word (no tools, no MCP
+ * servers) and reads the rate_limit_event that comes with the reply, unless `free` (then it prints no readings).
+ * The /usage call itself runs as a capped Haiku call too, since a CLI without the local command sends it to the
+ * model; the cost printed is what both calls cost. An API-key login reports no windows: then neither is set.
+ */
+async function usageNow(free = false): Promise<void> {
+  const dir = chatDir();
+  mkdirSync(dir, { recursive: true });
+  const costOf = (r: CliResult | undefined) => (typeof r?.total_cost_usd === "number" ? r.total_cost_usd : 0);
+  // Haiku, no tools, no MCP servers, a small budget: what a CLI that sends "/usage" to the model costs at most.
+  const cheap = (budget: string) => [
+    "--model",
+    CHAT_MODEL,
+    "--permission-mode",
+    "default",
+    "--disallowedTools",
+    "Bash,PowerShell,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Read,Grep,Glob,Task",
+    "--strict-mcp-config",
+    "--max-budget-usd",
+    budget,
+  ];
+  let spent = 0;
+  try {
+    const local = parseCliOutput(await claudeOutput(["-p", "--output-format", "json", ...cheap("0.01")], "/usage", dir, 30_000));
+    spent = costOf(local);
+    const readings = typeof local?.result === "string" ? parseUsageText(local.result) : null;
+    if (readings) {
+      Object.assign(usage, readings);
+      console.log(JSON.stringify({ ...readings, cost: round4(spent) }));
+      return;
+    }
+  } catch {
+    /* fall back to a model call */
+  }
+  if (free) {
+    console.log(JSON.stringify({ cost: round4(spent) }));
+    return;
+  }
+  const out = await claudeOutput(["-p", "--output-format", "stream-json", "--verbose", ...cheap("0.05")], "Reply with the single word OK.", dir, 60_000);
   const r = parseCliOutput(out);
   // A usage limit still comes with its readings (at 100 %): print them rather than fail.
   if (!r && !usage.fiveHour && !usage.week) throw new Error(`no answer from claude: ${clip(oneLine(out), 200)}`);
-  console.log(JSON.stringify({ ...usage, cost: round4(typeof r?.total_cost_usd === "number" ? r.total_cost_usd : 0) }));
+  console.log(JSON.stringify({ ...usage, cost: round4(spent + costOf(r)) }));
 }
 
 /** The CLI's answer to its permission prompt (--permission-prompt-tool). */
@@ -6711,6 +6773,7 @@ async function main() {
       details: { type: "boolean", default: false },
       "older-than": { type: "string", default: "14" },
       warm: { type: "boolean", default: false },
+      free: { type: "boolean", default: false },
       login: { type: "boolean", default: false },
       repo: { type: "string", multiple: true },
       "serve-command": { type: "string" },
@@ -6847,7 +6910,7 @@ async function main() {
     case "chat":
       return chat(!!values.warm);
     case "usage":
-      return usageNow();
+      return usageNow(!!values.free);
     case "intake": {
       const sources = [
         ...(values.github ? parseIntake(`github:${values.github}`) : []),
@@ -7030,6 +7093,7 @@ export {
   validate,
   extractJson,
   parseReset,
+  parseUsageText,
   failureKey,
   badPath,
   normPath,

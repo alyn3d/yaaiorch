@@ -67,7 +67,9 @@
 //   FAKE_LIMIT_AFTER=<n>     every call after the n-th returns the usage-limit reply
 //   FAKE_USAGE=<5h>,<week>   with --output-format stream-json, print a rate_limit_event first with these
 //                            utilizations (fractions, e.g. 0.83,0.24); windows reset FAKE_USAGE_RESET_S (3600) s from now
-//   FAKE_AUTH=profile        `auth status` / `auth login` per CLAUDE_CONFIG_DIR folder (see the auth branch below)
+//   FAKE_LOCAL_USAGE=<5h>,<week>  answer the prompt "/usage" locally with these percentages, worded as the real CLI
+//                            (plus a "Sonnet only" week line to ignore); unset, "/usage" goes to the model
+//   FAKE_AUTH=profile       `auth status` / `auth login` per CLAUDE_CONFIG_DIR folder (see the auth branch below)
 // Also answers `--version` and `auth status --json` for `orch doctor`, `plugin list --json` and
 // `plugin details <id>` for `orch plugins`, and honours --max-budget-usd.
 import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync, openSync, closeSync, readdirSync, realpathSync } from "node:fs";
@@ -132,6 +134,31 @@ const agent = opt("--agent");
 let prompt = readFileSync(0, "utf8");
 const log = (s) => env.FAKE_LOG && appendFileSync(env.FAKE_LOG, s + "\n");
 if (env.FAKE_ENV_LOG) appendFileSync(env.FAKE_ENV_LOG, `${agent ?? "-"} configdir=${env.CLAUDE_CONFIG_DIR || "-"}\n`);
+// `/usage` as a local command, worded as the real CLI prints it (no model call, cost 0). Unset: an older CLI,
+// which sends it to the model like any prompt.
+if (env.FAKE_LOCAL_USAGE && prompt.trim() === "/usage") {
+  log("local /usage");
+  const [h5, week] = env.FAKE_LOCAL_USAGE.split(",");
+  const zone = "Europe/Bucharest";
+  const at = (s) =>
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true })
+      .format(new Date(Date.now() + s * 1000))
+      .replace(/\s?([AP]M)$/, (_, x) => x.toLowerCase())
+      .replace(":00", "");
+  const result = [
+    "You are currently using your subscription to power your Claude Code usage",
+    "",
+    `Current session: ${h5}% used · resets ${at(3 * 3600)} (${zone})`,
+    `Current week (all models): ${week}% used · resets ${at(4 * 86400)} (${zone})`,
+    `Current week (Sonnet only): 99% used · resets ${at(4 * 86400)} (${zone})`,
+    "",
+    "What's contributing to your usage?",
+    "Last 24h · 539 requests · 22 sessions",
+    "  88%  Start fresh when you switch tasks · run /clear",
+  ].join("\n");
+  console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 0, total_cost_usd: 0, local_command: "usage", result }));
+  process.exit(0);
+}
 const cost = Number(env.FAKE_COST ?? 0.05);
 const cap = opt("--max-budget-usd");
 // FAKE_TOKENS=<input>,<output>: believable token counts per call (demos and screenshots).

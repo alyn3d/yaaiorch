@@ -917,18 +917,20 @@ const askAgentM = (question: string, session: string | undefined, profile: strin
   });
 
 /**
- * A fresh usage reading for one account (`orch usage`: one tiny Haiku call on that account's login). The readings
- * replace the account's, its cost counts toward the account's budget. One at a time per account.
+ * A fresh usage reading for one account (`orch usage` on that account's login: Claude Code's free /usage, else one
+ * tiny Haiku call; `free` never makes that call). The readings replace the account's, any cost counts toward the
+ * account's budget. One at a time per account and kind.
  */
 const refreshing = new Map<string, Promise<AccountState["usage"]>>();
-const refreshUsage = (profile: string | null) => {
+const refreshUsage = (profile: string | null, free = false) => {
   const key = profile ?? "";
-  let p = refreshing.get(key);
+  const job = `${key}\0${free}`;
+  let p = refreshing.get(job);
   if (p) return p;
   p = new Promise<AccountState["usage"]>((ok, fail) => {
     execFile(
       process.execPath,
-      [...ORCH_CMD, "usage"],
+      [...ORCH_CMD, "usage", ...(free ? ["--free"] : [])],
       { cwd: homedir(), env: agentMEnv(profile), encoding: "utf8", windowsHide: true, timeout: 90_000 },
       (err, out, stderr) => {
         if (err) return fail(new Error(stderr.trim().split(/\r?\n/).pop() || err.message));
@@ -951,9 +953,13 @@ const refreshUsage = (profile: string | null) => {
         ok(a.usage);
       },
     );
-  }).finally(() => refreshing.delete(key));
-  refreshing.set(key, p);
+  }).finally(() => refreshing.delete(job));
+  refreshing.set(job, p);
   return p;
+};
+/** At start: every account's usage, so the bars have current numbers before the first run. Free only; quiet on failure. */
+const refreshAllUsage = () => {
+  for (const key of ["", ...profiles.map((p) => p.id)]) refreshUsage(key || null, true).catch(() => {});
 };
 
 /** Agent M: gather the machine status in the background (`orch chat --warm`), one at a time per account, so the first question is quick. */
@@ -1817,6 +1823,7 @@ http
     listenPort = port;
     if (APP) console.log(`@@READY@@ ${JSON.stringify({ port, token: TOKEN })}`);
     console.log(`YAAIORCH ui  ${sessions.size} repo(s), ${maxParallel} at a time\n             http://localhost:${port}`);
+    refreshAllUsage();
   });
 
 process.on("exit", () => {

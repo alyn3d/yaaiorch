@@ -72,7 +72,7 @@ export function OpenIn({ repo }: { repo: string }) {
   return (
     <div className="open-in" ref={wrap}>
       <div className="split-button">
-        <button title={`Open this folder in ${label}`} onClick={() => openEditor(editor)}>
+        <button title={`Open in ${label}\nOpen this repo's folder in ${label}`} onClick={() => openEditor(editor)}>
           Open in {label}
         </button>
         <button ref={toggle} aria-label="More ways to open this repo" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>

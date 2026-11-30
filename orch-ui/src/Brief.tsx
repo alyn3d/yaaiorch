@@ -104,7 +104,7 @@ export function BriefBox({
       <div className="row">
         <button
           disabled={busy || disabled || !brief.trim()}
-          title="One read-only architect call at this power tier; it reads the repo and proposes goals. Nothing is queued yet."
+          title={"Split into goals\nOne read-only architect call at this power tier; it reads the repo and proposes goals. Nothing is queued yet."}
           onClick={() => call("split", { brief, ...opts })}
         >
           Split into goals
@@ -120,7 +120,7 @@ export function BriefBox({
                 <span className="goal">
                   <textarea rows={2} value={g.goal} onChange={(e) => edit(i, e.target.value)} />
                   {needsOf(g, goals).length > 0 && (
-                    <span className="muted" title="Not run if one of these fails">
+                    <span className="muted" title={"Depends on\nNot run if one of these fails"}>
                       after {needsOf(g, goals).join(", ")}
                     </span>
                   )}
@@ -149,7 +149,7 @@ export function BriefBox({
             <button
               className="primary"
               disabled={working || busy || disabled || !clean.length}
-              title="Queue them and run the queue until it is empty, with the run settings above"
+              title={"Queue and start\nQueue them and run the queue until it is empty, with the run settings above"}
               onClick={() => queue(true)}
             >
               Queue and start

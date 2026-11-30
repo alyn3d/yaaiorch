@@ -106,7 +106,7 @@ export function Overview({
                     <td
                       className="num"
                       data-label="Queue"
-                      title={brief ? `${brief.done} of ${brief.total} goals of the brief done${brief.blocked ? `, ${brief.blocked} blocked` : ""}` : ""}
+                      title={brief ? `Brief\n${brief.done} of ${brief.total} goals done${brief.blocked ? `, ${brief.blocked} blocked` : ""}` : ""}
                     >
                       {brief ? `${brief.done}/${brief.total}` : pending || "—"}
                       {brief?.blocked ? <span className="muted"> ({brief.blocked} blocked)</span> : null}

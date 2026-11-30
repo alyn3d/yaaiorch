@@ -156,12 +156,12 @@ export function NewProjectDialog({ onCreated, onClose }: { onCreated: (repo: str
           <Field
             label="Total $"
             hint={start ? "For all goals together" : "With Start building"}
-            title="With Start building: a budget for all the goals together; the queue stops before the next goal once it is spent (USD). Empty: no limit."
+            title="A budget for all the goals together, with Start building; the queue stops before the next goal once it is spent (USD). Empty: no limit."
           >
             <input type="number" min={0} step={1} placeholder="none" value={total} disabled={!start} onChange={(e) => setTotal(e.target.value)} />
           </Field>
         </div>
-        <label className="switch-row" title="Run the queue until it is empty as soon as the goals are queued">
+        <label className="switch-row" title={"Start building right away\nRun the queue until it is empty as soon as the goals are queued"}>
           <span className="setting-text">
             <span className="setting-name">Start building right away</span>
             <span className="setting-hint">Run the queue until it is empty as soon as the goals are queued. Otherwise review the queue first.</span>

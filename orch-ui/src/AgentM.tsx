@@ -86,7 +86,7 @@ export function CommandCard({ repo, command, showRepo, onDecide }: { repo: strin
             <button
               disabled={busy}
               onClick={() => decide("always")}
-              title="Allow it now, and this exact command in later runs of this repo without asking (config.json allow)."
+              title={"Always allow\nAllow it now, and this exact command in later runs of this repo without asking (config.json allow)."}
             >
               Always allow
             </button>
@@ -95,7 +95,7 @@ export function CommandCard({ repo, command, showRepo, onDecide }: { repo: strin
             <button
               disabled={busy}
               onClick={() => setConfirmPrefix(true)}
-              title={`Allow it now, and every command starting with "${command.prefix}" in later runs of this repo, whatever follows (config.json allow).`}
+              title={`Always allow ${command.prefix} …\nAllow it now, and every command starting with "${command.prefix}" in later runs of this repo, whatever follows (config.json allow).`}
             >
               Always allow {command.prefix} …
             </button>
@@ -176,7 +176,7 @@ function Chat({ chat, profiles, onAccounts }: { chat: AgentMChat; profiles: Prof
             value={chat.profile}
             profiles={profiles}
             disabled={chat.busy}
-            title="The Claude account Agent M uses: its login, plugins and MCP servers, and its cost. Switching starts a new conversation."
+            title={"Claude account\nThe account Agent M uses: its login, plugins and MCP servers, and its cost. Switching starts a new conversation."}
             onPick={chat.setProfile}
             onManage={onAccounts}
           />

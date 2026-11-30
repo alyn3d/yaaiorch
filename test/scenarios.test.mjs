@@ -1509,22 +1509,41 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     assert.deepEqual(readdirSync(join(crash, ".orchestrator", "commands")), []);
   });
 
-  test("orch usage: a one-word Haiku call prints the fresh 5-hour and weekly readings and its cost", () => {
+  test("orch usage: reads the free local /usage, else a one-word Haiku call, and prints the readings and the cost", () => {
     const dir = repo();
-    const run = (env) =>
-      spawnSync(process.execPath, [TSX, ORCH, "usage"], {
+    const logFile = `${dir}.usage.log`;
+    const run = (env, args = []) => {
+      rmSync(logFile, { force: true });
+      const r = spawnSync(process.execPath, [TSX, ORCH, "usage", ...args], {
         cwd: dir,
         encoding: "utf8",
-        env: { ...process.env, CLAUDE_BIN: FAKE, ORCH_CHAT_DIR: join(dir, "..", `${basename(dir)}-usage`), ...env },
+        env: { ...process.env, CLAUDE_BIN: FAKE, FAKE_LOG: logFile, ORCH_CHAT_DIR: join(dir, "..", `${basename(dir)}-usage`), ...env },
       });
-    const r = run({ FAKE_USAGE: "0.42,0.1" });
-    assert.equal(r.status, 0, r.stderr);
-    const out = JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
-    assert.equal(out.fiveHour.pct, 42);
-    assert.equal(out.week.pct, 10);
-    assert.ok(out.fiveHour.resetsAt > Date.now());
-    assert.equal(typeof out.cost, "number");
-    const none = JSON.parse(run({}).stdout.trim().split(/\r?\n/).pop());
+      assert.equal(r.status, 0, r.stderr);
+      const calls = existsSync(logFile) ? (readFileSync(logFile, "utf8").match(/^call /gm)?.length ?? 0) : 0;
+      return { out: JSON.parse(r.stdout.trim().split(/\r?\n/).pop()), calls };
+    };
+    // The local command: no model call, cost 0, the "Sonnet only" week ignored.
+    const local = run({ FAKE_LOCAL_USAGE: "7,83", FAKE_USAGE: "0.42,0.1" });
+    assert.equal(local.calls, 0);
+    assert.deepEqual([local.out.fiveHour.pct, local.out.week.pct, local.out.cost], [7, 83, 0]);
+    assert.ok(local.out.fiveHour.resetsAt > Date.now() + 2 * 3_600_000 && local.out.fiveHour.resetsAt < Date.now() + 4 * 3_600_000);
+    assert.ok(local.out.week.resetsAt > Date.now() + 3 * 86_400_000 && local.out.week.resetsAt < Date.now() + 5 * 86_400_000);
+    // An older CLI sends "/usage" to the model: no readings in its text, so orch asks Haiku.
+    const old = run({ FAKE_USAGE: "0.42,0.1" });
+    assert.equal(old.calls, 2);
+    assert.deepEqual([old.out.fiveHour.pct, old.out.week.pct], [42, 10]);
+    assert.ok(old.out.fiveHour.resetsAt > Date.now());
+    assert.equal(typeof old.out.cost, "number");
+    // Wording orch cannot read: the same fallback.
+    assert.equal(run({ FAKE_LOCAL_USAGE: "lots,more", FAKE_USAGE: "0.5,0.2" }).out.fiveHour.pct, 50);
+    // --free (the app's refresh at start) never makes the Haiku call: no readings instead, and only what the
+    // /usage call cost on a CLI that sent it to the model.
+    const free = run({ FAKE_USAGE: "0.42,0.1", FAKE_COST: "0.002" }, ["--free"]);
+    assert.deepEqual([free.out, free.calls], [{ cost: 0.002 }, 1]);
+    assert.equal(run({ FAKE_USAGE: "0.42,0.1", FAKE_COST: "0.002" }).out.cost, 0.004, "the fallback: both calls counted");
+    assert.deepEqual(run({ FAKE_LOCAL_USAGE: "7,83" }, ["--free"]).out.week.pct, 83);
+    const none = run({}).out;
     assert.equal(none.fiveHour, undefined, "an API key login reports no windows");
   });
 

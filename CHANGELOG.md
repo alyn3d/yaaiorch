@@ -5,6 +5,19 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Changed
+
+- A usage refresh (the button beside the usage bars, `orch usage`) is free now and takes about a second: it reads Claude Code's own `/usage` instead of making a Haiku call. An older Claude Code, or text orch cannot read, still gets the Haiku call.
+- The app reads every Claude account's usage when it starts, so the bars show current numbers before the first run (`orch usage --free`: never the Haiku call).
+- Every tooltip that explains something has the same shape: a bold heading (the control's name) above the description. Some were a single "Name: description" line before.
+- The app behaves like a desktop app: an arrow cursor everywhere, and labels, hints, headings and buttons can no longer be selected by accident. Goals, agent text, paths, errors, notes, live output and code stay selectable.
+- Mission control shows the usage bars and today's spend of every Claude account when there are profiles, each named; the header's spend is the total. Before, it showed the default account's alone, unlabelled.
+
+### Fixed
+
+- A repo set to a Claude profile that was since removed showed the default account's usage under the removed profile's name; it is now labelled as the default account.
+- A weekly usage limit whose message names a date ("resets Dec 1, 9:59pm") gets its reset time; before, the date stopped the time from being read.
+
 ## [0.7.4] - 2026-11-29
 
 ### Added

@@ -73,6 +73,42 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "cv11", "ss01";
+  // A desktop app, not a document: labels, hints, headings and buttons are neither selectable nor an I-beam.
+  // What people copy (below) stays selectable; a new content area joins that list.
+  cursor: default;
+  user-select: none;
+}
+// Content worth copying: fields, agent text (plans, reports, failures, questions, Agent M), goals, paths, errors,
+// notes, live output and code. The arrow stays, except where you type or read output.
+input,
+textarea,
+[contenteditable],
+code,
+pre,
+.md,
+.md-inline,
+.log,
+.path,
+.run-title,
+.goal,
+.queue-goal,
+.history-goal,
+.tile-goal,
+.board-goal,
+.note,
+.error,
+.failures,
+.failure-summary,
+.command-line,
+.contract,
+.task-report-body {
+  user-select: text;
+}
+input,
+textarea,
+[contenteditable],
+.log {
+  cursor: auto;
 }
 h1,
 h2,
@@ -4249,6 +4285,33 @@ select,
   }
   .mission-usage {
     width: 240px;
+    &.is-multi {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 12px 24px;
+      width: auto;
+      max-width: 60%;
+    }
+  }
+  .mission-account {
+    display: grid;
+    gap: 5px;
+    width: 200px;
+  }
+  .mission-account-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .mission-account-name {
+    overflow: hidden;
+    color: var(--text);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .icon-button {
     width: 36px;
@@ -4389,6 +4452,10 @@ select,
     .mission-usage {
       order: 3;
       width: 100%;
+      &.is-multi {
+        justify-content: flex-start;
+        max-width: none;
+      }
     }
   }
   .mission-grid {

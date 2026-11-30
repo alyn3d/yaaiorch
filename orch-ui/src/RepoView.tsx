@@ -302,7 +302,7 @@ export const RepoView = memo(function RepoView({
             />
           ) : (
             // A paired phone: which account, without the means to change it (that stays on the PC).
-            <span className="account-pick" title="The Claude login this repo's agents use; it is changed on the PC.">
+            <span className="account-pick" title={"Claude account\nThe Claude login this repo's agents use; it is changed on the PC."}>
               Claude <strong>{profiles.find((p) => p.id === state.profile)?.name ?? "Default"}</strong>
             </span>
           )}
@@ -357,7 +357,10 @@ export const RepoView = memo(function RepoView({
           </div>
           <span className="spacer" />
           {state.running?.label === "queue loop" && (
-            <button title="Let the current goal finish, then stop the queue (pending goals stay pending)" onClick={() => call("stop-after")}>
+            <button
+              title={"Stop after this goal\nLet the current goal finish, then stop the queue (pending goals stay pending)"}
+              onClick={() => call("stop-after")}
+            >
               <SkipForward size={15} strokeWidth={2} aria-hidden /> Stop after this goal
             </button>
           )}
@@ -473,7 +476,7 @@ export const RepoView = memo(function RepoView({
             role="tab"
             aria-selected={tab === "brief"}
             className={tab === "brief" ? "is-active" : ""}
-            title="Split a whole spec into goals"
+            title={"Big brief\nSplit a whole spec into goals"}
             onClick={() => setTab("brief")}
           >
             Big brief
@@ -670,7 +673,7 @@ export const RepoView = memo(function RepoView({
                 disabled={busy || dryRun || badSettings}
                 title={
                   dryRun
-                    ? "Untick Plan only to process the queue"
+                    ? "Process queue\nUntick Plan only to process the queue."
                     : `Process queue\nRun the pending goals one after another, in order, until the queue is empty; then stop.`
                 }
                 onClick={() => call("loop", { ...loopOpts, untilEmpty: true })}
@@ -681,16 +684,20 @@ export const RepoView = memo(function RepoView({
                 disabled={busy || dryRun || badSettings}
                 title={
                   dryRun
-                    ? "Untick Plan only to process the queue"
+                    ? "Loop (watch)\nUntick Plan only to process the queue."
                     : labelOk
-                      ? `Keeps running, and pulls new issues labelled "${label.trim()}" in`
+                      ? `Loop (watch)\nKeeps running, and pulls new issues labelled "${label.trim()}" in`
                       : `Loop (watch)\nLike Process queue, but keeps running when the queue is empty and starts goals added later. Stop it with Stop.`
                 }
                 onClick={() => call("loop", { ...loopOpts, intakeLabel: labelOk ? label.trim() : undefined })}
               >
                 <Repeat size={15} strokeWidth={2} aria-hidden /> Loop (watch)
               </button>
-              <label title="A budget for all the goals the queue runs together (Process queue, Loop, Queue and start); it stops before the next goal once spent. Each goal's own Max $ still applies. Empty: no limit.">
+              <label
+                title={
+                  "Budget $\nA budget for all the goals the queue runs together (Process queue, Loop, Queue and start); it stops before the next goal once spent. Each goal's own Max $ still applies. Empty: no limit."
+                }
+              >
                 Budget $
                 <input
                   type="number"
@@ -705,17 +712,25 @@ export const RepoView = memo(function RepoView({
             <details className="intake-box" open={!!label.trim() || undefined}>
               <summary>GitHub issues</summary>
               <div className="queue-actions intake">
-                <label title="Open GitHub issues with this label become goals (needs gh, logged in). Anyone who can set the label can direct the agents, so use one only people you trust can set. Loop (watch) keeps pulling new ones in.">
+                <label
+                  title={
+                    "Issues label\nOpen GitHub issues with this label become goals (needs gh, logged in). Anyone who can set the label can direct the agents, so use one only people you trust can set. Loop (watch) keeps pulling new ones in."
+                  }
+                >
                   Issues label
                   <input placeholder="e.g. orch" value={label} onChange={(e) => saveLabel(e.target.value)} />
                 </label>
-                <button disabled={!labelOk} title="Queue the open issues with this label (each once)" onClick={() => call("intake", { github: label.trim() })}>
+                <button
+                  disabled={!labelOk}
+                  title={"Import issues\nQueue the open issues with this label (each once)"}
+                  onClick={() => call("intake", { github: label.trim() })}
+                >
                   Import issues
                 </button>
               </div>
             </details>
             {progress && (
-              <div className="progress" title="The goals of the latest brief">
+              <div className="progress" title={"Brief progress\nThe goals of the latest brief"}>
                 <div className="bar" aria-hidden>
                   <span className="done" style={{ width: `${(100 * progress.done) / progress.total}%` }} />
                   <span className="failed" style={{ width: `${(100 * (progress.failed + progress.blocked)) / progress.total}%` }} />
@@ -749,7 +764,7 @@ export const RepoView = memo(function RepoView({
                           <p className="queue-meta">
                             {i.after?.length ? <span>after {i.after.map((d) => `#${d}`).join(", ")}</span> : null}
                             {i.issue ? <span>issue #{i.issue}</span> : null}
-                            {i.priority && i.priority !== 3 ? <span title="Priority from the issue's labels: p1 runs first">p{i.priority}</span> : null}
+                            {i.priority && i.priority !== 3 ? <span title={"Priority\nFrom the issue's labels: p1 runs first"}>p{i.priority}</span> : null}
                           </p>
                         )}
                         {i.note && <p className="note">{i.note}</p>}
@@ -759,7 +774,7 @@ export const RepoView = memo(function RepoView({
                           <button
                             className="small"
                             disabled={position <= 0}
-                            title="Move earlier among goals with the same priority"
+                            title={"Up\nMove earlier among goals with the same priority"}
                             onClick={() => call("move", { id: i.id, direction: "up" })}
                           >
                             Up
@@ -767,7 +782,7 @@ export const RepoView = memo(function RepoView({
                           <button
                             className="small"
                             disabled={position < 0 || position >= samePriority.length - 1}
-                            title="Move later among goals with the same priority"
+                            title={"Down\nMove later among goals with the same priority"}
                             onClick={() => call("move", { id: i.id, direction: "down" })}
                           >
                             Down
@@ -777,7 +792,7 @@ export const RepoView = memo(function RepoView({
                       {(i.status === "failed" || i.status === "blocked") && (
                         <button
                           className="small"
-                          title="Put it back in the queue, with the goals it blocked (after you fixed what stopped it)"
+                          title={"Retry\nPut it back in the queue, with the goals it blocked (after you fixed what stopped it)"}
                           onClick={() => call("retry", { id: i.id })}
                         >
                           Retry

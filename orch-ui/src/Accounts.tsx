@@ -19,7 +19,11 @@ function BudgetField({ value, onSave }: { value: number | undefined; onSave: (v:
     if (v === null || (Number.isFinite(v) && v > 0)) onSave(v);
   };
   return (
-    <label title="This account's own daily budget in USD: its runs get what is left as their cost cap, and new runs on it wait once it is used up. Empty: none.">
+    <label
+      title={
+        "Daily $\nThis account's own daily budget in USD: its runs get what is left as their cost cap, and new runs on it wait once it is used up. Empty: none."
+      }
+    >
       Daily $
       <input
         className="limit"
@@ -102,8 +106,8 @@ export function AccountsPage({
             disabled={!!a?.pending}
             title={
               a?.loggedIn
-                ? "Log this folder in with a different Claude account: opens a terminal window on this PC running “claude auth login”. Finish there; this page updates when it lands."
-                : "Opens a terminal window on this PC running “claude auth login” for this account's folder. Finish the login there; this page updates when it lands."
+                ? "Log in again\nLog this folder in with a different Claude account: opens a terminal window on this PC running “claude auth login”. Finish there; this page updates when it lands."
+                : "Log in\nOpens a terminal window on this PC running “claude auth login” for this account's folder. Finish the login there; this page updates when it lands."
             }
             onClick={() => guard(() => transport.profileLogin(id))}
           >
@@ -160,8 +164,8 @@ export function AccountsPage({
                 disabled={busy}
                 title={
                   busy
-                    ? "A repo on this profile runs or waits; stop it first"
-                    : "Its repos go back to the default account. The Claude folder and its login stay on disk."
+                    ? "Remove\nA repo on this profile runs or waits; stop it first."
+                    : "Remove\nIts repos go back to the default account. The Claude folder and its login stay on disk."
                 }
                 onClick={() => setConfirmDelete(p.id)}
               >
@@ -204,7 +208,7 @@ export function AccountsPage({
             Name
             <input placeholder="Work" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
           </label>
-          <label title="Optional: an existing Claude folder to use. Empty: a new one under ~/.yaaiorch/profiles.">
+          <label title={"Claude folder\nOptional: an existing Claude folder to use. Empty: a new one under ~/.yaaiorch/profiles."}>
             Claude folder
             <input placeholder="new folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
           </label>

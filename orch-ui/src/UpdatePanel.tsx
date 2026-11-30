@@ -149,7 +149,7 @@ export function UpdatePanel({ busy }: { busy: boolean }) {
 
       <div className="row update-actions">
         {(status === "idle" || status === "error" || status === "up-to-date") && (
-          <button onClick={handleCheckForUpdates} disabled={checkDisabled} title="Check GitHub Releases for a newer version">
+          <button onClick={handleCheckForUpdates} disabled={checkDisabled} title={"Check for updates\nLook on GitHub Releases for a newer version"}>
             Check for updates
           </button>
         )}
@@ -158,7 +158,9 @@ export function UpdatePanel({ busy }: { busy: boolean }) {
           <button
             onClick={handleDownloadAndInstall}
             disabled={installDisabled}
-            title={busy ? "Installing restarts the app: wait until no run is active" : "Download and install the update"}
+            title={
+              busy ? "Update\nInstalling restarts the app: wait until no run is active." : "Update\nDownload and install the update, then restart the app."
+            }
           >
             {`Update to ${updateInfo?.availableVersion}`}
           </button>
@@ -177,7 +179,7 @@ export function UpdatePanel({ busy }: { busy: boolean }) {
         )}
 
         {status === "error" && (
-          <button onClick={handleCheckForUpdates} disabled={checkDisabled} title="Retry checking for updates">
+          <button onClick={handleCheckForUpdates} disabled={checkDisabled} title={"Retry\nCheck for updates again"}>
             Retry
           </button>
         )}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import type { ReactNode } from "react";
+import { tip } from "./tip";
 import { X } from "lucide-react";
 
 /**
@@ -86,7 +87,7 @@ export function Field({
 }) {
   const Tag = menu ? "div" : "label";
   return (
-    <Tag className={`field${grow ? " grow" : ""}${error ? " has-error" : ""}`} title={title}>
+    <Tag className={`field${grow ? " grow" : ""}${error ? " has-error" : ""}`} title={title ? tip(label, title) : undefined}>
       <span className="field-label">{label}</span>
       {children}
       {error ? <span className="field-hint error">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}

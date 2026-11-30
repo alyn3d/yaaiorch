@@ -313,7 +313,7 @@ export function App() {
             className={`nav-item ${current === AGENT_M ? "active" : ""}`}
             aria-current={current === AGENT_M ? "page" : undefined}
             onClick={() => setActive(AGENT_M)}
-            title="Agent M: allow or deny the shell commands your agents want to run"
+            title={"Agent M\nAllow or deny the shell commands your agents want to run"}
           >
             <SquareLetterM className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
             <span className="nav-label">Agent M</span>
@@ -328,7 +328,7 @@ export function App() {
               className={`nav-item ${current === REMOTE ? "active" : ""}`}
               aria-current={current === REMOTE ? "page" : undefined}
               onClick={() => setActive(REMOTE)}
-              title="Watch and steer YAAIORCH from your phone"
+              title={"Remote\nWatch and steer YAAIORCH from your phone"}
             >
               <Smartphone className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Remote</span>
@@ -345,7 +345,7 @@ export function App() {
               className={`nav-item ${current === ACCOUNTS ? "active" : ""}`}
               aria-current={current === ACCOUNTS ? "page" : undefined}
               onClick={() => setActive(ACCOUNTS)}
-              title="Claude logins: a different account per repo"
+              title={"Accounts\nClaude logins: a different account per repo"}
             >
               <UserRound className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Accounts</span>
@@ -409,7 +409,7 @@ export function App() {
                   className="nav-close"
                   disabled={busy}
                   aria-label={`Close ${baseName(repo)}`}
-                  title={busy ? "Stop this repo's run before closing the tab" : "Close (the repo is not changed)"}
+                  title={busy ? "Close\nStop this repo's run before closing the tab." : "Close\nThe repo is not changed."}
                   onClick={() => setClosing(repo)}
                 >
                   <X size={14} aria-hidden />
@@ -442,13 +442,13 @@ export function App() {
           })}
           {client.remote ? null : canPickRepo || !adding ? (
             <div className="nav-actions">
-              <button className="ghost" onClick={() => (canPickRepo ? addRepo() : setAdding(true))} title="Open another repo">
+              <button className="ghost" onClick={() => (canPickRepo ? addRepo() : setAdding(true))} title={"Open repo\nOpen another repo folder"}>
                 <FolderOpen size={15} strokeWidth={1.75} aria-hidden /> Open repo
               </button>
-              <button className="ghost" onClick={() => setNewProject(true)} title="Start a project from a spec in a new folder">
+              <button className="ghost" onClick={() => setNewProject(true)} title={"New project\nStart a project from a spec in a new folder"}>
                 <FolderPlus size={15} strokeWidth={1.75} aria-hidden /> New project
               </button>
-              <button className="ghost" onClick={() => setGroupDialog({})} title="One goal across a backend and a frontend repo">
+              <button className="ghost" onClick={() => setGroupDialog({})} title={"New group\nOne goal across a backend and a frontend repo"}>
                 <Layers size={15} strokeWidth={1.75} aria-hidden /> New group
               </button>
             </div>
@@ -481,7 +481,11 @@ export function App() {
 
         <div className="sidebar-foot">
           {update && (
-            <button className="update-notice" onClick={() => setAbout(true)} title="A newer YAAIORCH is out: see what changed and install it from About">
+            <button
+              className="update-notice"
+              onClick={() => setAbout(true)}
+              title={"Update available\nA newer YAAIORCH is out: see what changed and install it from About"}
+            >
               <ArrowUpCircle size={15} aria-hidden />
               <span>Update available</span>
               <span className="update-version">v{update}</span>
@@ -490,11 +494,11 @@ export function App() {
           {/* One line: connection and runs, then settings and About; usage bars and today's spend (Limits) under it. */}
           <div className="foot-row foot-status">
             <span className={`dot ${connected ? "on" : ""}`} aria-hidden />
-            <span className="muted" title="Repos running now / repos allowed to run at once">
+            <span className="muted" title={"Running\nRepos running now / repos allowed to run at once"}>
               {connected ? `${running}/${maxParallel} running${waiting ? ` · ${waiting} waiting` : ""}` : "disconnected"}
             </span>
             {global.keepAwake && running > 0 && (
-              <span className="awake-mark" title="Keep computer awake is on: this computer will not sleep while runs go on">
+              <span className="awake-mark" title={"Keep computer awake\nOn: this computer will not sleep while runs go on"}>
                 <Coffee size={13} aria-hidden />
               </span>
             )}
@@ -503,7 +507,9 @@ export function App() {
               <Popover label="Settings" title="Parallel runs, notifications, keep awake" icon={<Settings2 size={16} aria-hidden />} className="foot-settings">
                 <label
                   className="setting-row"
-                  title="How many repos may run at the same time; further starts wait for a free slot. Repos on one Claude account share its usage limit."
+                  title={
+                    "Parallel runs\nHow many repos may run at the same time; further starts wait for a free slot. Repos on one Claude account share its usage limit."
+                  }
                 >
                   <span className="setting-text">
                     <span className="setting-name">Parallel runs</span>
@@ -522,7 +528,9 @@ export function App() {
                 </label>
                 <label
                   className="setting-row"
-                  title="A desktop notification when a goal passes or fails, an agent or plan needs your input, or a run waits for the usage limit (only while this window is not in front)"
+                  title={
+                    "Notify\nA desktop notification when a goal passes or fails, an agent or plan needs your input, or a run waits for the usage limit (only while this window is not in front)"
+                  }
                 >
                   <span className="setting-text">
                     <span className="setting-name">Notify</span>
@@ -532,7 +540,9 @@ export function App() {
                 </label>
                 <label
                   className="setting-row"
-                  title="While a goal, queue, new project or group goal runs, this computer does not go to sleep on its own, so a run waiting out the usage limit carries on after the reset. The screen may still turn off; closing a laptop's lid or choosing Sleep still sleeps it. Applies to runs started from now on."
+                  title={
+                    "Keep computer awake\nWhile a goal, queue, new project or group goal runs, this computer does not go to sleep on its own, so a run waiting out the usage limit carries on after the reset. The screen may still turn off; closing a laptop's lid or choosing Sleep still sleeps it. Applies to runs started from now on."
+                  }
                 >
                   <span className="setting-text">
                     <span className="setting-name">Keep computer awake</span>
@@ -547,8 +557,10 @@ export function App() {
             </button>
           </div>
           {(() => {
-            // The usage of the account the open repo runs on (the default one elsewhere).
-            const key = sessions[current]?.state.profile ?? "";
+            // The usage of the account the open repo runs on (the default one elsewhere, and for a profile that is
+            // gone: the bars are then labelled as the default account's, which they are).
+            const profile = sessions[current]?.state.profile ?? "";
+            const key = global.accounts?.[profile] ? profile : "";
             const usage = global.accounts?.[key]?.usage ?? global.usage;
             return (
               <UsageBars
@@ -572,7 +584,16 @@ export function App() {
 
       <Toaster />
       <TooltipLayer />
-      {mission && <MissionControl sessions={sessions} keys={[...order, ...groups]} global={global} onOpen={setActive} onClose={() => setMission(false)} />}
+      {mission && (
+        <MissionControl
+          sessions={sessions}
+          keys={[...order, ...groups]}
+          global={global}
+          accounts={profiles.length ? ["", ...profiles.map((p) => p.id)].map((key) => ({ key, name: accountName(key) })) : []}
+          onOpen={setActive}
+          onClose={() => setMission(false)}
+        />
+      )}
       <main className="main">
         <ErrorBoundary resetKey={current}>
           {about && (
@@ -675,7 +696,7 @@ export function App() {
                         {clock(acct.usageLimit.until)}; running ones wait on their own.
                       </span>
                     </div>
-                    <button onClick={() => guard(clear)} title="Start waiting runs now; if the limit is still on, they hit it again and wait.">
+                    <button onClick={() => guard(clear)} title={"Try now\nStart waiting runs now; if the limit is still on, they hit it again and wait."}>
                       Try now
                     </button>
                   </section>
@@ -689,7 +710,10 @@ export function App() {
                         {clock(o.resetsAt)}.
                       </span>
                     </div>
-                    <button onClick={() => guard(clear)} title="Forget the reading and start waiting runs now; the next agent call reads the usage again.">
+                    <button
+                      onClick={() => guard(clear)}
+                      title={"Try now\nForget the reading and start waiting runs now; the next agent call reads the usage again."}
+                    >
                       Try now
                     </button>
                   </section>

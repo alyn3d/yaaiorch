@@ -129,7 +129,7 @@ Other commands:
 | `orch history --json` / `orch history ID --json` | list recorded goal attempts / read one attempt's events                             |
 | `orch doctor`                                    | check node, claude login, git, a clean tree, leftover checkpoints                   |
 | `orch account [--login]`                         | who claude is logged in as (`CLAUDE_CONFIG_DIR` or `~/.claude`); open a login window |
-| `orch usage`                                     | a fresh 5-hour and weekly usage reading (one tiny Haiku call)                       |
+| `orch usage`                                     | a fresh 5-hour and weekly usage reading (free; older Claude Code: a Haiku call)     |
 | `orch rollback`                                  | undo the last unfinished goal (work kept on `orchestrator/discarded-*`)             |
 | `orch prune`                                     | delete old `orchestrator/*` branches                                                |
 | `orch init-git`                                  | make the folder a Git repository with a first commit (the app's **Initialize Git**) |
@@ -194,7 +194,7 @@ not mean the PR is approved or merged. Select a card to open its repo.
   overshoot the cap by up to one run's cost.
 - **Usage %.** The sidebar's footer shows how much of your Claude subscription's **5-hour** and **weekly** limits
   is used, as bars (read from each agent call and remembered across restarts; the refresh button beside them, or
-  `orch usage`, gets a fresh reading with one tiny Haiku call). Under **Limits** you can set **Pause at 5h usage**
+  `orch usage`, gets a fresh reading from Claude Code's own `/usage`, free; on an older Claude Code, one tiny Haiku call). Under **Limits** you can set **Pause at 5h usage**
   and **Pause at week usage**:
   at that point new runs wait and running goals pause before their next agent call until the window
   resets (or stop, with the usage-limit setting on **Stop**). This keeps headroom for your own Claude use.

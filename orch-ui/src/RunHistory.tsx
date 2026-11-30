@@ -106,7 +106,7 @@ export function RunHistory({
                   <button
                     className="small"
                     disabled={busy || !canRun}
-                    title="Start a new run with the current repo settings"
+                    title={"Run again\nStart a new run with the current repo settings"}
                     onClick={() => entry.goal && void onRunAgain(entry.goal)}
                   >
                     Run again

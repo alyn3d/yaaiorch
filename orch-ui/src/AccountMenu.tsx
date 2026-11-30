@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useRef, useState } from "react";
+import { tip } from "./tip";
 import type { Profile } from "./types";
 
 /**
@@ -69,7 +70,14 @@ export function AccountMenu({
 
   return (
     <div className="account-menu" ref={wrap}>
-      <button ref={toggle} disabled={disabled} title={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button
+        ref={toggle}
+        disabled={disabled}
+        title={title ? tip("Claude account", title) : undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
         <span className="muted">Claude:</span> {current}
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
