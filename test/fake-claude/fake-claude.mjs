@@ -27,6 +27,7 @@
 //                            <dir>/.git/index.lock first (a git add killed half way)
 //   FAKE_SLOW=<seconds>      implementers sleep first
 //   FAKE_ACTIVITY=<agents>    stream tool requests for these agents; FAKE_ACTIVITY_WAIT holds each call open (ms)
+//                            FAKE_ACTIVITY_TOOLS=Read,Edit,...: stream just these tool names instead (demos)
 //   FAKE_NOWRITE=1           implementers claim COMPLETE but write nothing
 //   FAKE_REPORT=<text>      implementer report text before its status line
 //   FAKE_CONTENT_DIR=<dir>   implementers write each file's content from <dir>/<path> when it is there (demos and
@@ -67,6 +68,8 @@
 //   FAKE_LIMIT_AFTER=<n>     every call after the n-th returns the usage-limit reply
 //   FAKE_USAGE=<5h>,<week>   with --output-format stream-json, print a rate_limit_event first with these
 //                            utilizations (fractions, e.g. 0.83,0.24); windows reset FAKE_USAGE_RESET_S (3600) s from now
+//   FAKE_PROFILE_USAGE=<5h>,<week>  fractions like FAKE_USAGE, used instead of FAKE_USAGE and FAKE_LOCAL_USAGE when
+//                            CLAUDE_CONFIG_DIR is set (a Claude profile), so two accounts read differently (demos)
 //   FAKE_LOCAL_USAGE=<5h>,<week>  answer the prompt "/usage" locally with these percentages, worded as the real CLI
 //                            (plus a "Sonnet only" week line to ignore); unset, "/usage" goes to the model
 //   FAKE_AUTH=profile       `auth status` / `auth login` per CLAUDE_CONFIG_DIR folder (see the auth branch below)
@@ -136,9 +139,10 @@ const log = (s) => env.FAKE_LOG && appendFileSync(env.FAKE_LOG, s + "\n");
 if (env.FAKE_ENV_LOG) appendFileSync(env.FAKE_ENV_LOG, `${agent ?? "-"} configdir=${env.CLAUDE_CONFIG_DIR || "-"}\n`);
 // `/usage` as a local command, worded as the real CLI prints it (no model call, cost 0). Unset: an older CLI,
 // which sends it to the model like any prompt.
+const profileUsage = env.CLAUDE_CONFIG_DIR && env.FAKE_PROFILE_USAGE ? env.FAKE_PROFILE_USAGE.split(",").map(Number) : undefined;
 if (env.FAKE_LOCAL_USAGE && prompt.trim() === "/usage") {
   log("local /usage");
-  const [h5, week] = env.FAKE_LOCAL_USAGE.split(",");
+  const [h5, week] = profileUsage ? profileUsage.map((f) => Math.round(f * 100)) : env.FAKE_LOCAL_USAGE.split(",");
   const zone = "Europe/Bucharest";
   const at = (s) =>
     new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true })
@@ -192,12 +196,14 @@ if (env.FAKE_PROMPTS) {
   writeFileSync(`${env.FAKE_PROMPTS}/${n}-${agent ?? "x"}.txt`, prompt);
 }
 if (env.FAKE_ACTIVITY?.split(",").includes(agent)) {
-  const content = [
-    { type: "tool_use", name: "Read", input: { file_path: env.FAKE_ACTIVITY_SECRET } },
-    { type: "tool_use", name: "Edit", input: { new_string: env.FAKE_ACTIVITY_SECRET } },
-    { type: "tool_use", name: env.FAKE_ACTIVITY_SECRET, input: {} },
-    ...Array.from({ length: 52 }, () => ({ type: "tool_use", name: "Grep", input: {} })),
-  ];
+  const content = env.FAKE_ACTIVITY_TOOLS
+    ? env.FAKE_ACTIVITY_TOOLS.split(",").map((name) => ({ type: "tool_use", name, input: {} }))
+    : [
+        { type: "tool_use", name: "Read", input: { file_path: env.FAKE_ACTIVITY_SECRET } },
+        { type: "tool_use", name: "Edit", input: { new_string: env.FAKE_ACTIVITY_SECRET } },
+        { type: "tool_use", name: env.FAKE_ACTIVITY_SECRET, input: {} },
+        ...Array.from({ length: 52 }, () => ({ type: "tool_use", name: "Grep", input: {} })),
+      ];
   // The turn's usage, as the real CLI streams it: 90.5k tokens in context (45% of a 200k window).
   const usage = { input_tokens: 1000, cache_read_input_tokens: 89000, cache_creation_input_tokens: 0, output_tokens: 500 };
   const line = JSON.stringify({ type: "assistant", message: { content, usage } }) + "\n";
@@ -219,7 +225,7 @@ if (resume) {
 
 // Subscription usage, as the real CLI streams it before the result line.
 if (env.FAKE_USAGE && opt("--output-format") === "stream-json") {
-  const [h5, week] = env.FAKE_USAGE.split(",").map(Number);
+  const [h5, week] = profileUsage ?? env.FAKE_USAGE.split(",").map(Number);
   const resetsAt = Math.floor(Date.now() / 1000) + Number(env.FAKE_USAGE_RESET_S ?? 3600);
   const win = (utilization) => ({ utilization, resetsAt, status: "allowed" });
   const unifiedWindows = { ...(Number.isFinite(h5) ? { five_hour: win(h5) } : {}), ...(Number.isFinite(week) ? { seven_day: win(week) } : {}) };

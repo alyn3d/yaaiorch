@@ -5,6 +5,11 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Changed
+
+- The landing page catches up with 0.7.3–0.7.5: Continue in Claude Code, plain-words failure explanations, `@` files and pasted screenshots in the goal box, the context meter, the desktop tray, taskbar progress and clickable notifications, one-click fixes for the first-run checks, usage per Claude account in Mission control, and the free usage refresh. Its screenshots are retaken (task cards with the context meter and Continue, Mission control and the Accounts page with two accounts).
+- The landing page's trust row is now a highlights strip: six features at a glance (parallel agents, your checks as the judge, nothing lost, issue to pull request, backend and frontend in one goal, bounded runs). The twelve feature cards below are cut to one or two sentences each.
+
 ## [0.7.5] - 2026-11-30
 
 ### Changed

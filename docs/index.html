@@ -872,26 +872,60 @@
         background: rgb(255 255 255 / 2%);
       }
 
+      /* The highlights: six short tiles, the best of the page at a glance (the feature cards below give the detail). */
       .trust-items {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 24px;
-        padding: 25px 0;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 28px 32px;
+        padding: 36px 0;
       }
 
       .trust-item {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        color: #c4cada;
-        font-size: 13px;
-        text-align: center;
+        display: grid;
+        grid-template-columns: 36px 1fr;
+        column-gap: 14px;
+        align-items: start;
       }
 
-      .check {
+      .trust-icon {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid #343e58;
+        border-radius: 10px;
+        background: rgb(255 255 255 / 3%);
         color: var(--green);
-        font-size: 16px;
+      }
+
+      .trust-icon svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentcolor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .trust-item:nth-child(even) .trust-icon {
+        color: var(--blue);
+      }
+
+      .trust-item strong {
+        display: block;
+        color: var(--text);
+        font-size: 15px;
+        line-height: 1.35;
+      }
+
+      .trust-item span:last-child {
+        display: block;
+        margin-top: 3px;
+        color: #aeb6c9;
+        font-size: 13.5px;
+        line-height: 1.5;
+        text-wrap: pretty;
       }
 
       section.content {
@@ -1161,8 +1195,8 @@
 
         .trust-items {
           grid-template-columns: 1fr;
-          gap: 14px;
-          padding: 20px 0;
+          gap: 18px;
+          padding: 26px 0;
         }
 
         section.content {
@@ -1314,8 +1348,10 @@
         background: linear-gradient(90deg, rgb(51 172 213 / 5%), rgb(167 139 250 / 5%));
       }
 
-      .trust-items {
-        padding: 28px 0;
+      @media (min-width: 561px) and (max-width: 900px) {
+        .trust-items {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
       }
 
       section.content {
@@ -1418,6 +1454,10 @@
       @media (max-width: 560px) {
         .feature-grid {
           grid-template-columns: 1fr;
+        }
+
+        .feature {
+          min-height: 0;
         }
 
         .feature-wide {
@@ -1656,7 +1696,7 @@
       .ruler-nav a.is-current { --s: 1.4; color: var(--text); }
       .ruler-nav a:hover { color: var(--text); }
       .ruler-nav a:focus-visible { border-radius: 3px; outline: 2px solid var(--blue); outline-offset: 3px; }
-      #overview, #inside, #mission, #remote, #accounts, #get-started, #build { scroll-margin-top: 96px; }
+      #overview, #inside, #highlights, #mission, #remote, #accounts, #get-started, #build { scroll-margin-top: 96px; }
       @media (prefers-reduced-motion: reduce) { .ruler-nav a, .ruler-hover { transition: none !important; } }
 
       /* Navbar logo shimmer: every 12s a soft diagonal light sweep and a faint scanline beam cross the mark,
@@ -1768,7 +1808,7 @@
               height="1080"
               loading="lazy"
               decoding="async"
-              alt="Mission control: every repo at once, with progress rings; two tiles glow amber because they wait for you."
+              alt="Mission control: every repo at once, with progress rings; two tiles glow amber because they wait for you, and each Claude account's usage and spend sit in the corner."
             />
           </div>
           <figcaption>Simulated: mission control, full screen. Running work first; what needs you glows amber.</figcaption>
@@ -1807,7 +1847,7 @@
               height="1080"
               loading="lazy"
               decoding="async"
-              alt="A finished goal: a green check, every step done, the task timeline, costs and token counts."
+              alt="A finished goal: a green check, every step done, the task timeline, costs and token counts, and per task a context meter and a Continue in Claude Code button."
             />
           </div>
           <figcaption>Simulated: a passed goal, with every step, task and cost accounted for.</figcaption>
@@ -1912,10 +1952,31 @@
       </section>
 
       <div class="trust-strip">
-        <div class="wrap trust-items">
-          <div class="trust-item"><span class="check" aria-hidden="true">✓</span> Your checks decide if a round passes</div>
-          <div class="trust-item"><span class="check" aria-hidden="true">✓</span> Git checkpoints make work recoverable</div>
-          <div class="trust-item"><span class="check" aria-hidden="true">✓</span> Budgets and timeouts keep runs bounded</div>
+        <div class="wrap trust-items" id="highlights" aria-label="Highlights">
+          <div class="trust-item">
+            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg></span>
+            <div><strong>Agents build in parallel</strong><span>An architect plans; front-end and back-end agents build at once.</span></div>
+          </div>
+          <div class="trust-item">
+            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></span>
+            <div><strong>Your checks are the judge</strong><span>Your tests decide if a round passes, not the agent.</span></div>
+          </div>
+          <div class="trust-item">
+            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></span>
+            <div><strong>Nothing is lost</strong><span>A checkpoint, a commit per round, one&#8209;click rollback.</span></div>
+          </div>
+          <div class="trust-item">
+            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></svg></span>
+            <div><strong>Issue to pull request</strong><span>Picks up labelled issues, opens the PR, fixes failing CI.</span></div>
+          </div>
+          <div class="trust-item">
+            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></span>
+            <div><strong>Backend and frontend, one goal</strong><span>One API contract, checked live against the backend.</span></div>
+          </div>
+          <div class="trust-item">
+            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span>
+            <div><strong>Runs that stay bounded</strong><span>Budgets, timeouts and usage caps per Claude account.</span></div>
+          </div>
         </div>
       </div>
 
@@ -1934,8 +1995,8 @@
               amber, so nothing sits waiting on you unnoticed.
             </li>
             <li>
-              <b>Running work first.</b> Busy repos sort to the top, finished and idle ones follow, and the 5-hour and
-              weekly usage bars sit in the corner.
+              <b>Running work first.</b> Busy repos sort to the top, finished and idle ones follow, and each Claude
+              account's 5-hour and weekly usage, with today's spend, sits in the corner.
             </li>
             <li>
               <b>One click back in.</b> Press a tile to open that repo, or <kbd>Esc</kbd> to close it.
@@ -1951,7 +2012,7 @@
               height="1080"
               loading="lazy"
               decoding="async"
-              alt="Simulated mission control: a tile per repo with a progress ring, phase, time and cost; two tiles waiting for you glow amber, and the 5-hour and weekly usage sit in the corner."
+              alt="Simulated mission control: a tile per repo with a progress ring, phase, time and cost; two tiles waiting for you glow amber, and the Default and Work accounts' 5-hour and weekly usage sit in the corner."
             />
           </div>
           <figcaption>Simulated: mission control with five repos, two of them waiting for you.</figcaption>
@@ -2046,7 +2107,8 @@
             </li>
             <li>
               <b>Limits that don't spill over.</b> Usage limits, usage caps and daily budgets count per account, so
-              hitting the work limit never holds up your own repos.
+              hitting the work limit never holds up your own repos. Every account's usage is read when the app starts,
+              and a refresh is free: it reads Claude Code's own <code>/usage</code>, no tokens spent.
             </li>
             <li>
               <b>Separate setups.</b> Each profile keeps its own Claude folder: login, settings, plugins, MCP servers
@@ -2070,118 +2132,100 @@
             <span class="feature-mark" aria-hidden="true">01</span>
             <h3>Parallel work, with clear ownership</h3>
             <p>
-              An architect divides work into tasks with distinct file ownership. Foundation work runs first; independent
-              implementation tasks can build in parallel.
+              An architect splits the goal into tasks, each owning its files. Foundation work runs first, the rest builds in
+              parallel.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">02</span>
             <h3>Your project sets the bar</h3>
             <p>
-              A read-only architect plans; implementers build; then your configured checks and a read-only QA agent
-              verify the result. A failed check means the round fails, regardless of agent claims. Optional browser
-              checks can detect common web apps after you approve their start command, giving QA screenshots and
-              measurements from your app.
+              Your checks and a read-only QA agent judge every round; a failed check fails it, whatever the agents claim.
+              Optional browser checks give QA screenshots of your app.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">03</span>
             <h3>Checks the agents can't run</h3>
             <p>
-              Name your slow suites (end-to-end, performance) as gate checks and they run like CI: in the orchestrator,
-              after the ordinary checks pass, never by the agents. Agents learn a gate's name, not its command, so they
-              can't tune code to it; a failure sends its output to the next round.
+              Gate checks (end-to-end, performance) run like CI, after the ordinary checks. Agents see a gate's name, never
+              its command, so they can't tune code to it.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">04</span>
             <h3>Built for supervised autonomy</h3>
             <p>
-              Git checkpoints, a commit per round, rollback, budgets, timeouts and stuck detection help you review and
-              recover work. Protected paths, a secret scan and a file size limit before every commit, and an optional
-              plan approval step keep unattended runs in bounds. Plans, contracts and reports read as short lists, so
-              approving one takes a glance. Opt in to agent questions when you want to make decisions during a run.
+              Approve plans, answer agent questions, or let it run: protected paths, a secret scan and stuck detection keep
+              it in bounds. Continue any task's agent in Claude Code; a failed goal
+              says why.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">05</span>
             <h3>Use it your way</h3>
             <p>
-              Run the CLI, manage projects in the browser, or use the desktop app, which brings its own Node.js, and check
-              in from your phone. Queue goals, work across repos, bring your own Claude Code agents and skills, and run
-              each repo on the Claude account it belongs to.
+              CLI, browser or desktop app (tray, taskbar progress, notifications), and your phone. Point at files with
+              <code>@</code>, paste a screenshot, bring your own agents and skills.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">06</span>
             <h3>Whole projects from one brief</h3>
             <p>
-              Hand it a spec or a big brief. The architect splits it into goals that build on each other, the queue works
-              through them with retries and one budget, and a coverage check adds what is still missing. Start from an
-              empty folder with <code>orch new</code>. You still review what each goal commits before it ships.
+              Hand it a spec: the architect splits it into goals, the queue works through them on one budget, and a coverage
+              check adds what's missing. Start empty with <code>orch new</code>.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">07</span>
             <h3>From issue to pull request</h3>
             <p>
-              Label a GitHub issue and YAAIORCH picks it up: it works on its own branch, opens a pull request that
-              closes the issue, comments on progress, and tries to fix the pull request's CI when a check fails. You
-              review the pull request before merging. Branches push to any git host; on GitLab, Bitbucket or Codeberg
-              you open the pull request from a link.
+              Label a GitHub issue: it works on a branch, opens a pull request that closes the issue, and fixes failing CI.
+              Branches push to any git host.
             </p>
           </article>
           <article class="feature feature-wide">
             <span class="feature-mark" aria-hidden="true">08</span>
             <h3>One goal across your backend and frontend</h3>
             <p>
-              Group a backend repo with a frontend repo and give them one goal. A coordinator writes the API contract and
-              a goal for each side, both repos build in parallel against it, then the frontend is checked against the
-              running backend with live calls to every case it relies on. A failure goes back to the side at fault; if
-              it still fails, both repos are reset and the work is kept on a branch. Approve the contract first, stop
-              at any time, or roll back both repos in one step. Or land the goal as a branch in each repo, with a pull
-              request each that links to the other, so both sides are reviewed and merged together.
+              A coordinator writes the API contract, both repos build against it in parallel, and the frontend is checked
+              against the running backend. A failure goes back to the side at fault; land it as linked pull requests or roll
+              both back in one step.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">09</span>
             <h3>See what happened</h3>
             <p>
-              Follow each round's phases, see parallel tasks overlap, and watch recent tool-request categories as agents
-              work. Inspect task reports, each round's diff laid out like code, and browser screenshots, see token counts
-              alongside cost, and replay past runs from history. Mission control shows every repo at once.
+              Each round's phases, tasks, context use, reports and diff, with tokens and cost. Replay past runs; Mission
+              control shows every repo at once.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">10</span>
             <h3>Know your agents</h3>
             <p>
-              Browse built-in, user and project agents alongside discovered skills. Edit project agents or save a
-              repo-local override without changing your global Claude Code definitions. Put a differently named
-              specialist in any built-in role from the Agents page, while keeping the role's permissions and model,
-              and turn skills or custom agents off for a repo that should not use them.
+              Browse built-in, user and project agents and skills. Swap a specialist into any role, or turn skills and
+              agents off per repo.
             </p>
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">11</span>
             <h3>Agent M: you approve every command</h3>
             <p>
-              Turn it on and agents can ask to install a dependency or run a generator. Each command waits on the Agent M
-              page, from every repo, for Allow, Always allow or Deny; nothing runs until you answer, and each repo's
-              settings list what you always allowed, ready to remove. The same page has a
-              chat that answers questions about your setup, MCP servers, queues and failed runs.
+              Agents ask to install or generate; each command waits for Allow, Always allow or Deny. Its chat answers
+              questions about your setup and runs.
             </p>
           </article>
           <article class="feature feature-full">
             <span class="feature-mark" aria-hidden="true">12</span>
             <h3>Measured in the open</h3>
             <p>
-              Real runs are graded by hidden tests the agents never see, counting false passes too. The
-              <a class="text-link" href="https://github.com/alyn3d/yaaiorch/tree/main/docs/evals">November 2026 results</a>: 164 single-repo runs, all passed, none falsely. A single direct
-              attempt matched the full loop at about half the cost, so it now goes first. On cases with CI-style checks
-              the agents can't run, every run failed its first round and usually fixed itself in the next, about $1 per goal.
-              Repo groups passed 22 of their first 24 runs; the 2 false passes came from the integration step rewriting a
-              correctly built client, which is fixed, and every run since has passed.
+              Real runs graded by hidden tests the agents never see. <a class="text-link"
+              href="https://github.com/alyn3d/yaaiorch/tree/main/docs/evals">November 2026 results</a>: 164 single-repo
+              runs, all passed, none falsely; repo groups passed 22 of their first 24, and every run since the fix has
+              passed.
             </p>
           </article>
         </div>
@@ -2193,7 +2237,8 @@
           <h2 id="start-title">Start with one clear goal.</h2>
           <p>
             Install and log in to Claude Code, then use the latest release or follow the source setup guide. Run
-            YAAIORCH in a clean git repo and set a budget that fits the task.
+            YAAIORCH in a clean git repo and set a budget that fits the task. The app's first-run checks fix common
+            setup gaps in one click: log in, initialize Git, set up checks.
           </p>
           <a class="text-link" href="https://github.com/alyn3d/yaaiorch#quick-start-from-source">
             See the full quick start <span aria-hidden="true">→</span>
