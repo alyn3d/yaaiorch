@@ -5,13 +5,15 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-11-30
+
 ### Changed
 
 - A usage refresh (the button beside the usage bars, `orch usage`) is free now and takes about a second: it reads Claude Code's own `/usage` instead of making a Haiku call. An older Claude Code, or text orch cannot read, still gets the Haiku call.
 - The app reads every Claude account's usage when it starts, so the bars show current numbers before the first run (`orch usage --free`: never the Haiku call).
+- Mission control shows the usage bars and today's spend of every Claude account when there are profiles, each named; the header's spend is the total. Before, it showed the default account's alone, unlabelled.
 - Every tooltip that explains something has the same shape: a bold heading (the control's name) above the description. Some were a single "Name: description" line before.
 - The app behaves like a desktop app: an arrow cursor everywhere, and labels, hints, headings and buttons can no longer be selected by accident. Goals, agent text, paths, errors, notes, live output and code stay selectable.
-- Mission control shows the usage bars and today's spend of every Claude account when there are profiles, each named; the header's spend is the total. Before, it showed the default account's alone, unlabelled.
 
 ### Fixed
 
@@ -656,7 +658,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/alyn3d/yaaiorch/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/alyn3d/yaaiorch/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/alyn3d/yaaiorch/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/alyn3d/yaaiorch/compare/v0.7.1...v0.7.2
