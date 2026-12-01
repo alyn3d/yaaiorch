@@ -70,10 +70,12 @@ goal ──► architect ──► foundation ──► build (parallel) ──�
 - Node.js 22.18+ (Node 20 works for the orchestrator itself; the eval runner needs 22.18+)
 - git (strongly recommended: checkpoints, commits, rollback)
 - Optional, for GitHub only: the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`, so orch can open pull requests itself, import GitHub issues and fix a PR's CI. Your git login is not enough for these: they call GitHub's API, and `gh` keeps its own login. Pushing a goal's branch needs only git, on any host (GitLab, Bitbucket, Codeberg and others get a link to open the pull request). `orch doctor --pr` checks what pull requests need.
+- Optional, for local models: [Ollama](https://ollama.com) 0.14 or newer, and a GPU that can hold a coding model (see [Local models](#local-models-ollama))
 - For the desktop app: Rust (MSVC toolchain on Windows) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
 
-**Cost:** every run calls Claude models. A small goal costs roughly $0.30 on the `economy` tier and
-$0.60–0.90 on `balanced`/`heavy` (measured on the eval suite). Use `--max-cost` to cap a goal.
+**Cost:** runs call Claude models. A small goal costs roughly $0.30 on the `economy` tier and
+$0.60–0.90 on `balanced`/`heavy` (measured on the eval suite). Use `--max-cost` to cap a goal. The `hybrid` and
+`local` tiers run some or all agents on your own computer instead, at no cost but more slowly.
 
 ## Download
 
@@ -137,10 +139,11 @@ Other commands:
 | `orch continue SESSION`                          | a terminal in the repo resuming an agent's session (the app's **Continue in Claude Code**)|
 | `orch agents`                                    | list the agents and skills the architect can use                                    |
 | `orch learn`                                     | study the repo once (read-only) and write the project brief that later goals reuse  |
+| `orch local status\|check\|fit\|use`             | local models on Ollama: list, test tool calls, make a 32k copy, pick the repo's     |
 | `orch tasks`                                     | check the task list against the code (done, partial, open) and propose next goals    |
 | `orch plugins [--details]`                       | list your Claude Code plugins (with `--details`: context tokens each adds per call) |
 
-Options: `--power economy|balanced|heavy|max` (heavy), `--model architect=opus,impl=haiku,be=sonnet` (override models per role or per agent), `--on-limit wait|stop` (what to do at the Claude usage limit; default wait for the reset and continue), `--keep-awake` (keep the computer from sleeping while it works), `--usage-cap 5h=80,week=90` (pause before reaching the limit: at that percentage of the 5-hour or weekly window), `--plugins off` / `--disable-plugins ID,ID` / `--no-hooks` (run agents without your Claude Code plugins or hooks), `--no-brief` (do not keep a project brief), `--no-resume` (fix rounds start every implementer cold), `--approve-plan` (wait for you to build, edit or send back each plan), `--intake github:LABEL,backlog:FILE` (a loop pulls goals from GitHub issues or a backlog file), `--refill N` (a loop queues the task list's next N goals whenever it runs dry; needs `--max-cost-total`), `--branch` (each goal on its own `orch/<id>-<slug>` branch; yours never changes), `--worktrees` (isolate parallel build tasks in Git worktrees), `--pr` (push a passed goal's branch and open a pull request with `gh`), `--strict-files` (a file changed outside the plan fails the round), `--max-cost-total USD` (budget for a whole `loop` run), `--no-notes` (do not keep lessons between goals), `--critic` (review each plan before building), `--diff-critic` (also review each round's change against the goal), `--review` / `--reviewers A,B` (review each change for bugs and security, optionally with your own agents), `--no-fast` (start with the full loop; by default one agent tries the goal first and the full loop runs only if that fails, see the [evals](docs/evals/2026-11-18.md)), `--max-rounds N` (5), `--max-cost USD`,
+Options: `--power economy|balanced|heavy|max|hybrid|local` (heavy; `hybrid` and `local` run agents on a model on your computer, see [Local models](#local-models-ollama)), `--model architect=opus,impl=haiku,be=sonnet` (override models per role or per agent), `--on-limit wait|stop` (what to do at the Claude usage limit; default wait for the reset and continue), `--keep-awake` (keep the computer from sleeping while it works), `--usage-cap 5h=80,week=90` (pause before reaching the limit: at that percentage of the 5-hour or weekly window), `--plugins off` / `--disable-plugins ID,ID` / `--no-hooks` (run agents without your Claude Code plugins or hooks), `--no-brief` (do not keep a project brief), `--no-resume` (fix rounds start every implementer cold), `--approve-plan` (wait for you to build, edit or send back each plan), `--intake github:LABEL,backlog:FILE` (a loop pulls goals from GitHub issues or a backlog file), `--refill N` (a loop queues the task list's next N goals whenever it runs dry; needs `--max-cost-total`), `--branch` (each goal on its own `orch/<id>-<slug>` branch; yours never changes), `--worktrees` (isolate parallel build tasks in Git worktrees), `--pr` (push a passed goal's branch and open a pull request with `gh`), `--strict-files` (a file changed outside the plan fails the round), `--max-cost-total USD` (budget for a whole `loop` run), `--no-notes` (do not keep lessons between goals), `--critic` (review each plan before building), `--diff-critic` (also review each round's change against the goal), `--review` / `--reviewers A,B` (review each change for bugs and security, optionally with your own agents), `--no-fast` (start with the full loop; by default one agent tries the goal first and the full loop runs only if that fails, see the [evals](docs/evals/2026-11-18.md)), `--max-rounds N` (5), `--max-cost USD`,
 `--agent-timeout MIN` (30), `--dry-run` (plan only). Run `orch` without arguments for the full usage.
 
 ### Browser UI
@@ -355,7 +358,8 @@ app bundles (`npm run fetch:node`: the official build for your platform, checked
   No file is owned twice, which is what makes parallel builds in one working tree safe.
 - **Models.** Each power tier maps the roles (architect, implementers, heavy tasks, QA, fast-path agent)
   to models. Override any role, or a single agent, with `--model` or in `.orchestrator/config.json`;
-  aliases (`haiku`, `sonnet`, `opus`) or full model IDs. In the UI: the **Models** section.
+  aliases (`haiku`, `sonnet`, `opus`), full model IDs, or a local model (`local` for the repo's, `ollama/<model>`).
+  In the UI: the **Models** section.
 
   ```json
   { "models": { "architect": "opus", "impl": "haiku", "agents": { "be": "sonnet" } }, "onLimit": "wait", "usageCap": { "5h": 80, "week": 90 } }
