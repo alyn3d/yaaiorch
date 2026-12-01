@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-01
+
 ### Added
 
 - Local models through Ollama: agents stay Claude Code sessions, but a role can run on a model on your own computer, with no Claude tokens and no cost. Power tiers `hybrid` (implementers local, planning and QA on Claude; a failed local round moves up to `economy` at once) and `local` (every role local), or per role with `--model impl=local` / `ollama/<model>`. Config `local` sets the model, Ollama's address (localhost unless `allowRemote`), calls at once, timeouts and escalation.
@@ -685,7 +687,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/alyn3d/yaaiorch/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/alyn3d/yaaiorch/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/alyn3d/yaaiorch/compare/v0.7.3...v0.7.4
