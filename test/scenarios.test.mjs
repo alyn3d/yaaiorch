@@ -3122,13 +3122,23 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
 
   test("continue opens a terminal in the repo that resumes the session; a bad ID is refused", () => {
     const dir = repo();
-    const r = orch(dir, ["continue", "abc-123"], { ORCH_TERMINAL_DRY: "1" });
+    // Linux looks for a terminal emulator on PATH even in dry mode; CI runners have none, so give it a stand-in
+    // (never started: ORCH_TERMINAL_DRY only prints the launch). macOS uses osascript and Windows cmd.exe.
+    const env = { ORCH_TERMINAL_DRY: "1" };
+    if (process.platform === "linux") {
+      const bin = mkdtempSync(join(tmpdir(), "yaaiorch-term-"));
+      dirs.push(bin);
+      writeFileSync(join(bin, "x-terminal-emulator"), "#!/bin/sh\nexit 0\n");
+      chmodSync(join(bin, "x-terminal-emulator"), 0o755);
+      env.PATH = `${bin}:${process.env.PATH}`;
+    }
+    const r = orch(dir, ["continue", "abc-123"], env);
     assert.equal(r.code, 0, r.out);
     const launch = JSON.parse(r.out.trim().split(/\r?\n/).at(-1));
     assert.match(JSON.stringify(launch.args), /--resume.*abc-123/);
     if (process.platform === "win32") assert.equal(realpathSync(launch.cwd), realpathSync(dir), "the window starts in the repo");
     else assert.ok(JSON.stringify(launch.args).includes(dir.replace(/\\/g, "/")) || launch.cwd === dir);
-    const bad = orch(dir, ["continue", "x; rm -rf /"], { ORCH_TERMINAL_DRY: "1" });
+    const bad = orch(dir, ["continue", "x; rm -rf /"], env);
     assert.notEqual(bad.code, 0);
     assert.match(bad.out, /invalid session ID/);
   });
