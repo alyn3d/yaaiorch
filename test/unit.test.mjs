@@ -827,6 +827,35 @@ describe("notification texts (orch-ui/src/notifyText.ts)", () => {
     });
     assert.equal(n("shop", "orders", { type: "group_approval_wait", round: 1 }).title, "shop: group plan waiting for you");
   });
+  test("a goal that asked for goals: proposed, or nothing new", () => {
+    assert.equal(n("shop", "what's next?", { type: "goal_end", passed: true, proposed: 3 }).title, "shop: 3 goals proposed");
+    assert.equal(n("shop", "what's next?", { type: "goal_end", passed: true, proposed: 1 }).title, "shop: 1 goal proposed");
+    assert.equal(n("shop", "what's next?", { type: "goal_end", passed: true, proposed: 0 }).title, "shop: nothing new to propose");
+  });
+  test("a refill from the task list, or refilling stopped; nothing when nothing was new", () => {
+    assert.deepEqual(n("shop", undefined, { type: "refill", ids: [4, 5], goals: ["Do A", "Do B"], cost: 0.05 }), {
+      title: "shop: 2 goals from the task list",
+      body: "Do A\nDo B",
+    });
+    assert.equal(n("shop", undefined, { type: "refill", ids: [], goals: [], cost: 0.05 }), null);
+    assert.equal(n("shop", undefined, { type: "refill", ids: [], goals: [], stopped: "failing" }).title, "shop: refilling stopped");
+    assert.deepEqual(n("shop", undefined, { type: "refill", ids: [], goals: [], stopped: "milestone", milestone: "0.2", next: "0.3" }), {
+      title: 'shop: milestone "0.2" done',
+      body: 'Next up: "0.3". Run the queue again to start it.',
+    });
+    assert.equal(
+      n("shop", undefined, { type: "refill", ids: [], goals: [], stopped: "milestone", milestone: "0.3" }).body,
+      "Nothing is left on the task list.",
+    );
+    assert.deepEqual(n("shop", undefined, { type: "refill", ids: [], goals: [], questions: [{ item: "Pick a provider?", question: "Stripe or Paddle?" }] }), {
+      title: "shop: 1 task needs you",
+      body: "Pick a provider?: Stripe or Paddle?",
+    });
+    assert.match(
+      n("shop", undefined, { type: "refill", ids: [3], goals: ["Do A"], questions: [{ item: "X?", question: "Y?" }] }).body,
+      /^Do A\nNeeds you: X\?: Y\?$/,
+    );
+  });
 });
 
 describe("per-repo run settings", () => {
@@ -1760,6 +1789,105 @@ describe("priority from labels", () => {
     assert.equal(o.priorityOf(["priority/low"]), 5);
     assert.equal(o.priorityOf(["bug", "enhancement"]), undefined);
     assert.equal(o.priorityOf(["p0", "p10"]), undefined);
+  });
+});
+
+describe("goals from the task list", () => {
+  test("asksForGoals: requests for goals, not ordinary goals", () => {
+    for (const g of [
+      "what's next?",
+      "What is next",
+      "whats next",
+      "What should we work on next?",
+      "So, what's next?",
+      "Make goals from the tasklist and run them",
+      "propose the next goals from TODO.md",
+      "Create tasks from the roadmap",
+      "pick goals based on the backlog",
+    ])
+      assert.ok(o.asksForGoals(g), g);
+    for (const g of [
+      "Add a login page",
+      "Fix the next button on the wizard",
+      "Show what's next in the onboarding checklist",
+      "make the task list sortable",
+      "Add goals to the dashboard",
+    ])
+      assert.ok(!o.asksForGoals(g), g);
+  });
+  test("asGoals turns a quoted source into a key; the same item with other spacing or case keeps it", () => {
+    const [a, b, c] = o.asGoals([
+      { goal: "Do A", after: [], source: "Add  login" },
+      { goal: "Do B", key: "0123456789abcdef" },
+      { goal: "Do C", source: "", key: "not a key" },
+    ]);
+    assert.equal(a.key, o.taskKey("add login"));
+    assert.equal(b.key, "0123456789abcdef");
+    assert.equal(c.key, undefined);
+    assert.equal(
+      o.asGoals(
+        Array.from({ length: 20 }, (_, i) => `g${i}`),
+        10,
+      ).length,
+      10,
+    );
+  });
+  test("freshGoals drops items the queue has and renumbers what the rest need", () => {
+    const k = (s) => o.taskKey(s);
+    const goals = [
+      { goal: "A", after: [], key: k("a") },
+      { goal: "B", after: [1], key: k("b") },
+      { goal: "C", after: [1, 2] },
+      { goal: "D", after: null },
+    ];
+    const fresh = o.freshGoals(goals, [{ id: 1, goal: "A", status: "done", backlog: k("a") }]);
+    assert.deepEqual(
+      fresh.map((g) => [g.goal, g.after]),
+      [
+        ["B", []],
+        ["C", [1]],
+        ["D", null],
+      ],
+    );
+    assert.equal(o.freshGoals(goals, []).length, 4);
+  });
+  test("asProgress keeps the four statuses, a question only for needs-you, and the milestone", () => {
+    assert.deepEqual(
+      o.asProgress([
+        { item: " A ", status: "done", note: "ok", question: "ignored", milestone: "0.1" },
+        { item: "B?", status: "needs-you", question: "Which provider?", milestone: "0.1" },
+        { item: "C", status: "maybe" },
+        { item: "", status: "open" },
+        { item: "D", status: "open", milestone: "" },
+      ]),
+      [
+        { item: "A", status: "done", note: "ok", milestone: "0.1" },
+        { item: "B?", status: "needs-you", question: "Which provider?", milestone: "0.1" },
+        { item: "D", status: "open" },
+      ],
+    );
+  });
+  test("currentMilestone: that of the first item not done; milestoneOf: said, else from the quoted item", () => {
+    const p = [
+      { item: "a", status: "done", milestone: "0.1" },
+      { item: "b", status: "needs-you", milestone: "0.1" },
+      { item: "c", status: "open", milestone: "0.2" },
+    ];
+    assert.equal(o.currentMilestone(p), "0.1", "an item waiting for the owner keeps its milestone open");
+    assert.equal(o.currentMilestone(p.slice(2)), "0.2");
+    assert.equal(o.currentMilestone([{ item: "x", status: "open" }]), "");
+    assert.equal(o.currentMilestone([{ item: "x", status: "done" }]), undefined);
+    assert.equal(o.milestoneOf({ goal: "g", after: [], milestone: "0.3" }, p), "0.3");
+    assert.equal(o.milestoneOf({ goal: "g", after: [], key: o.taskKey("C") }, p), "0.2");
+    assert.equal(o.milestoneOf({ goal: "g", after: [] }, p), "");
+  });
+  test("refillsFailing: only when every goal of the last two refills failed or was blocked", () => {
+    const q = (s) => Object.entries(s).map(([id, status]) => ({ id: Number(id), goal: "g", status }));
+    assert.equal(o.refillsFailing([[1]], q({ 1: "failed" })), false, "one refill is not enough");
+    assert.equal(o.refillsFailing([[1], [2, 3]], q({ 1: "failed", 2: "failed", 3: "blocked" })), true);
+    assert.equal(o.refillsFailing([[1], [2, 3]], q({ 1: "failed", 2: "failed", 3: "done" })), false);
+    assert.equal(o.refillsFailing([[1], [2], [3]], q({ 1: "done", 2: "failed", 3: "failed" })), true, "the last two count");
+    assert.equal(o.refillsFailing([[1], [2]], q({ 1: "failed", 2: "pending" })), false);
   });
 });
 

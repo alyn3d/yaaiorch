@@ -56,6 +56,8 @@ export type RunSettings = {
   maxRounds: number;
   maxCost: string;
   queueBudget: string;
+  /** Goals the queue takes from the task list each time it runs dry (--refill); 0: off. Needs a budget. */
+  refill: number;
   /** Empty string: use the tier's model. */
   models: Record<Role, string>;
   /** "be=opus, fe=claude-sonnet-5-5" */
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: RunSettings = {
   maxRounds: 5,
   maxCost: "",
   queueBudget: "",
+  refill: 0,
   models: { architect: "", impl: "", heavy: "", qa: "", dev: "" },
   agentModels: "",
   onLimit: "wait",
@@ -132,6 +135,7 @@ export function modelSpec(s: RunSettings): { spec?: string; error?: string } {
 const settingsKey = (repo: string) => `yaaiorch.settings:${repo}`;
 const POWERS: readonly unknown[] = ["max", "heavy", "balanced", "economy", "hybrid", "local"];
 const isPower = (value: unknown): value is Power => POWERS.includes(value);
+const isRefill = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10;
 const isBudget = (value: unknown): value is string => typeof value === "string" && (value === "" || Number.isFinite(Number(value)));
 
 export function loadRepoSettings(repo: string): { settings: RunSettings; error?: string } {
@@ -144,7 +148,8 @@ export function loadRepoSettings(repo: string): { settings: RunSettings; error?:
       (s.power !== undefined && !isPower(s.power)) ||
       (s.maxRounds !== undefined && (typeof s.maxRounds !== "number" || !Number.isFinite(s.maxRounds))) ||
       (s.maxCost !== undefined && !isBudget(s.maxCost)) ||
-      (s.queueBudget !== undefined && !isBudget(s.queueBudget));
+      (s.queueBudget !== undefined && !isBudget(s.queueBudget)) ||
+      (s.refill !== undefined && !isRefill(s.refill));
     return {
       settings: {
         ...DEFAULT_SETTINGS,
@@ -153,6 +158,7 @@ export function loadRepoSettings(repo: string): { settings: RunSettings; error?:
         maxRounds: typeof s.maxRounds === "number" && Number.isFinite(s.maxRounds) ? s.maxRounds : DEFAULT_SETTINGS.maxRounds,
         maxCost: isBudget(s.maxCost) ? s.maxCost : DEFAULT_SETTINGS.maxCost,
         queueBudget: isBudget(s.queueBudget) ? s.queueBudget : DEFAULT_SETTINGS.queueBudget,
+        refill: isRefill(s.refill) ? s.refill : DEFAULT_SETTINGS.refill,
         models: { ...DEFAULT_SETTINGS.models, ...s.models },
         plugins: { ...DEFAULT_PLUGINS, ...s.plugins },
       },

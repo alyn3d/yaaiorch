@@ -55,8 +55,11 @@ export interface OrchEventData {
     worktrees?: boolean;
     pr?: boolean;
   };
-  /** `usageLimit`: ended by the Claude usage limit, which resets at `resetAt` (ms). */
-  goal_end: { passed: boolean; error?: string; usageLimit?: boolean; resetAt?: number } & Cost;
+  /**
+   * `usageLimit`: ended by the Claude usage limit, which resets at `resetAt` (ms). `proposed`: the goal asked for goals
+   * ("what's next?"), the architect proposed this many (a `split_proposal` with `source: "tasks"`) and nothing was built.
+   */
+  goal_end: { passed: boolean; error?: string; usageLimit?: boolean; resetAt?: number; proposed?: number } & Cost;
   checkpoint: { branch: string };
   /** An interrupted goal continues from its parked work. */
   resumed: { branch: string; commits: string[] };
@@ -154,9 +157,36 @@ export interface OrchEventData {
   blocked: { id: number; goal: string; note?: string };
   retry: { id: number; attempt?: number; power?: EventPower };
   intake: { source: string; ids: number[] };
+  /** loop --refill: the queue ran dry, the task list was checked and these goals queued (none: nothing new); `stopped`: refilling stopped. */
+  refill: Partial<Cost> & {
+    ids: number[];
+    goals: string[];
+    /** `failing`: every goal of the last two refills failed; `milestone`: the loop's milestone is done (`next`: the one after it). */
+    stopped?: "failing" | "milestone";
+    milestone?: string;
+    next?: string;
+    /** Items only the owner can settle (needs-you), with the question for each; never queued. */
+    questions?: { item: string; question: string }[];
+  };
   loop_stop: { reason: "requested" | "budget"; spent?: number };
-  /** A big brief split into goals (`queued`: false for a proposal waiting for the human; `after`: dependencies). */
-  split_proposal: { goals: string[]; after: number[][]; checks?: Record<string, string>; queued: boolean; cost: number };
+  /**
+   * A big brief split into goals (`queued`: false for a proposal waiting for the human; `after`: dependencies).
+   * `source: "tasks"`: goals picked from the repo's task list or roadmap (`orch tasks`, or a goal that asked for goals),
+   * queued without a brief; `keys[i]` names the task-list item goal i came from, so it is never queued twice.
+   * `orch tasks` adds `progress` (each item: done, partial or open, with a note) and `file` (the list it read); it sends
+   * the event with no goals too (the cost and the report).
+   */
+  split_proposal: {
+    goals: string[];
+    after: number[][];
+    checks?: Record<string, string>;
+    queued: boolean;
+    cost: number;
+    source?: "tasks";
+    keys?: (string | null)[];
+    progress?: { item: string; status: "done" | "partial" | "open" | "needs-you"; note?: string; question?: string; milestone?: string }[];
+    file?: string;
+  };
   /** The brief checked against the code once the queue ran dry: what is still missing. */
   coverage: Cost & { pass: number; missing: string[] };
 
@@ -244,6 +274,7 @@ const TYPES: { [K in OrchEventType]: true } = {
   loop_stop: true,
   split_proposal: true,
   coverage: true,
+  refill: true,
   learn_start: true,
   learn_end: true,
   share_start: true,
@@ -272,6 +303,7 @@ export const COST_EVENTS: ReadonlySet<string> = new Set<OrchEventType>([
   "share_end",
   "split_proposal",
   "coverage",
+  "refill",
   "group_plan",
   "group_fault",
 ]);

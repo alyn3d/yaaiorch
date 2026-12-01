@@ -360,6 +360,8 @@ function snapshot(s: Session) {
     /** Why a queued start waits: a free slot, the usage limit or the budget. */
     waitReason: s.pending ? (gate(accountKey(s)) ?? "free slot") : undefined,
     queue: readJson<Item[]>(join(dir, "queue.json"), []),
+    // Goals removed from the queue (orch remove), newest first, for the UI to restore.
+    removed: (readJson<{ items?: unknown[] }>(join(dir, "dismissed.json"), {}).items ?? []).slice(-50).reverse(),
     lastRun: readJson<unknown>(join(dir, "last-run.json"), null),
   };
 }
@@ -410,7 +412,7 @@ function onEvent(s: Session, wrapped: OrchEvent) {
   }
   if (COST_EVENTS.has(ev.type) && typeof ev.cost === "number") addSpent(ev.cost, key);
   // The loop changed queue.json: send the queue again, so statuses and the brief's progress stay current.
-  if (["queue_item", "queue_changed", "blocked", "coverage"].includes(ev.type)) sendSession(s);
+  if (["queue_item", "queue_changed", "blocked", "coverage", "refill"].includes(ev.type)) sendSession(s);
   const budget = budgetOf(key);
   if (ev.type === "queue_item" && budget !== null && a.spent >= budget && s.child?.pid) {
     // A queue loop is about to start its next goal with the account's budget for the day used up: stop it now,
@@ -528,7 +530,7 @@ function withBudget(args: string[], acct: string): string[] {
     const rest = i >= 0 ? [...args.slice(0, i), ...args.slice(i + 2)] : args;
     return [...rest.slice(0, -1), "--max-cost", Math.min(own, left).toFixed(2), rest.at(-1)!];
   }
-  if (!["run", "loop", "learn", "share", "split", "new"].includes(args[0])) return args;
+  if (!["run", "loop", "learn", "tasks", "share", "split", "new"].includes(args[0])) return args;
   const caps = (["fiveHour", "week"] as Window[]).filter((w) => usageCap[w] !== null).map((w) => `${WINDOW_CLI[w]}=${usageCap[w]}`);
   if (caps.length && !args.includes("--usage-cap")) args = [...args, "--usage-cap", caps.join(",")];
   const left = budgetLeft(acct);
@@ -724,6 +726,8 @@ const flags = (b: {
   commands?: boolean;
   /** A GitHub label: loops pull new issues with it in (--intake github:LABEL). */
   intakeLabel?: string;
+  /** Loops queue this many goals from the task list when the queue runs dry (--refill N; needs a loop budget). */
+  refill?: number;
   plugins?: PluginOpts;
 }) => [
   "--power",
@@ -747,6 +751,7 @@ const flags = (b: {
   ...(b.ask === true ? ["--ask"] : b.ask === false ? ["--no-ask"] : []),
   ...(b.commands === true ? ["--commands"] : b.commands === false ? ["--no-commands"] : []),
   ...(typeof b.intakeLabel === "string" && LABEL.test(b.intakeLabel) ? ["--intake", `github:${b.intakeLabel}`] : []),
+  ...(typeof b.refill === "number" && Number.isInteger(b.refill) && b.refill > 0 && b.refill <= 10 ? ["--refill", String(b.refill)] : []),
   ...pluginFlags(b.plugins),
 ];
 
@@ -828,8 +833,11 @@ const addGoal = (s: Session, goal: string) =>
     ),
   );
 
-/** `orch split --accept`: queue the (edited) goals of a split brief; brief and goals go on stdin. */
-const acceptSplit = (s: Session, b: { brief?: unknown; goals?: unknown }) =>
+/**
+ * `orch split --accept`: queue the (edited) goals of a split brief; brief and goals go on stdin. `tasks`: goals
+ * proposed from the repo's task list, queued without a brief.
+ */
+const acceptSplit = (s: Session, b: { brief?: unknown; goals?: unknown; tasks?: unknown }) =>
   new Promise<void>((ok, fail) => {
     const child = execFile(
       process.execPath,
@@ -837,7 +845,7 @@ const acceptSplit = (s: Session, b: { brief?: unknown; goals?: unknown }) =>
       { cwd: s.repo, env: envAt(s.repo), encoding: "utf8", windowsHide: true },
       (err, _out, stderr) => (err ? fail(new Error(stderr.trim().split(/\r?\n/).pop() || err.message)) : ok()),
     );
-    child.stdin?.end(JSON.stringify({ brief: b.brief, goals: b.goals }));
+    child.stdin?.end(JSON.stringify({ brief: b.brief, goals: b.goals, ...(b.tasks === true ? { tasks: true } : {}) }));
   });
 
 /** `orch approve` for a run waiting with --approve-plan: an edited plan goes on stdin, never on the command line. */
@@ -1760,6 +1768,36 @@ http
           sendSession(s);
           return json(200, { ok: true });
         }
+        if (url.pathname === "/api/restore") {
+          // `orch restore ID`: a removed goal back in the queue (pending, at the end).
+          const id = Number(b.id);
+          if (!Number.isInteger(id)) return json(400, { error: "goal id required" });
+          await new Promise<void>((ok, fail) =>
+            execFile(
+              process.execPath,
+              [...ORCH_CMD, "restore", String(id)],
+              { cwd: s.repo, env: envAt(s.repo), encoding: "utf8", windowsHide: true },
+              (err, _out, stderr) => (err ? fail(new Error(stderr.trim().split(/\r?\n/).pop() || err.message)) : ok()),
+            ),
+          );
+          sendSession(s);
+          return json(200, { ok: true });
+        }
+        if (url.pathname === "/api/remove") {
+          // `orch remove ID`: out of the queue (orch refuses a running goal); its task-list item or issue stays out.
+          const id = Number(b.id);
+          if (!Number.isInteger(id)) return json(400, { error: "goal id required" });
+          await new Promise<void>((ok, fail) =>
+            execFile(
+              process.execPath,
+              [...ORCH_CMD, "remove", String(id)],
+              { cwd: s.repo, env: envAt(s.repo), encoding: "utf8", windowsHide: true },
+              (err, _out, stderr) => (err ? fail(new Error(stderr.trim().split(/\r?\n/).pop() || err.message)) : ok()),
+            ),
+          );
+          sendSession(s);
+          return json(200, { ok: true });
+        }
         if (url.pathname === "/api/move") {
           const id = Number(b.id);
           if (!Number.isInteger(id) || (b.direction !== "up" && b.direction !== "down")) return json(400, { error: "goal id and direction are required" });
@@ -1787,6 +1825,11 @@ http
         if (url.pathname === "/api/learn") {
           // `orch learn`: a read-only pass that writes the project brief; a run like any other (slot, budget, log).
           requestStart(s, ["learn", ...flags({ ...b, dryRun: false })], "learn repo");
+          return json(200, { ok: true });
+        }
+        if (url.pathname === "/api/tasks") {
+          // `orch tasks`: a read-only check of the repo's task list that proposes the next goals (split_proposal, source "tasks").
+          requestStart(s, ["tasks", ...flags({ ...b, dryRun: false })], "check tasks");
           return json(200, { ok: true });
         }
         if (url.pathname === "/api/split") {

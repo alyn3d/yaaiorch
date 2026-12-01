@@ -45,6 +45,8 @@ export type LastRun = {
   tokens?: TokenUsage;
   state: Round[];
 } | null;
+/** A goal removed from the queue: its queue id then, its text, and when (ms). */
+export type RemovedGoal = { id: number; goal: string; issue?: number; at: number };
 export type Running = { pid: number; label: string; startedAt: number } | null;
 /** One repo's state. `queued`: a start is waiting (for a free slot, the usage limit or the daily budget); `waitReason` says which. */
 export type State = {
@@ -53,6 +55,8 @@ export type State = {
   queued?: boolean;
   waitReason?: string;
   queue: Item[];
+  /** Goals removed from the queue (orch remove), newest first; Restore puts one back. */
+  removed?: RemovedGoal[];
   lastRun: LastRun;
   /** A repo group's session (keyed by the group's run dir): its config. Absent for a repo. */
   group?: GroupConfig;
@@ -240,6 +244,8 @@ export type RunView = {
   tokens?: TokenUsage;
   startedAt: number;
   rounds: RoundView[];
+  /** The goal asked for goals: the architect proposed this many from the task list (under Big brief) and built nothing. */
+  proposed?: number;
   /** `orch group run`: the group's own events (`group_start` … `group_end`, `group_rollback`). */
   group?: GroupView;
 };

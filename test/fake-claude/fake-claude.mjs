@@ -60,6 +60,10 @@
 //   FAKE_LEAK=<agent>        that implementer also writes leaked-by-<agent>.txt into its first --add-dir (another repo)
 //   FAKE_SECRET_ONCE=<agent> that agent's first call writes an AWS-style access key into its files
 // Also answers the notes tidy call and `orch share` (a CLAUDE.md section).
+// Goals from the task list: `orch tasks` (with progress: TODO.md's ticked items done, the rest open) and an architect
+// whose goal starts "what's next" or "make goals" propose one goal ("Do: <item>") per open "- [ ]" line of the repo's
+// TODO.md not already in the queue. A "## heading" in TODO.md is the milestone of the items below it; an open item
+// ending in "?" needs the owner (needs-you, with a question) and never becomes a goal.
 // Every reply carries a new session_id; a call with --resume logs "<agent>: resume=<id> ...".
 //   FAKE_BAD_PLAN_ONCE=1     the first plan is not JSON
 //   FAKE_PLAN_FILE=<file>    the architect returns this plan (JSON) instead of the fixed one, for demos and
@@ -137,6 +141,33 @@ const env = process.env;
 const agent = opt("--agent");
 let prompt = readFileSync(0, "utf8");
 const log = (s) => env.FAKE_LOG && appendFileSync(env.FAKE_LOG, s + "\n");
+/**
+ * TODO.md as the fake architect reads it: every "- [ ]" / "- [x]" item with the "## heading" it is under (its
+ * milestone) and its status; an open item ending in "?" needs the owner ("needs-you", never a goal).
+ */
+const todoItems = () => {
+  let milestone = "";
+  const out = [];
+  for (const l of existsSync("TODO.md") ? readFileSync("TODO.md", "utf8").split(/\r?\n/) : []) {
+    const h = /^##\s+(.*)$/.exec(l);
+    if (h) milestone = h[1].trim();
+    const m = /^[-*]\s+\[([ xX])\]\s+(.*)$/.exec(l);
+    if (!m) continue;
+    const item = m[2].trim();
+    const status = m[1] !== " " ? "done" : item.endsWith("?") ? "needs-you" : "open";
+    out.push({ item, status, ...(milestone ? { milestone } : {}) });
+  }
+  return out;
+};
+/**
+ * Goals from the repo's TODO.md, as orch tasks and a "what's next?" architect answer: one per open item (not
+ * needs-you) that the prompt's queue list does not name, each needing the one before, with its milestone, quoting its
+ * item as `source`. Every milestone's items: orch keeps a refill to its own milestone.
+ */
+const todoGoals = () =>
+  todoItems()
+    .filter((t) => t.status === "open" && !prompt.includes(`] Do: ${t.item}`))
+    .map((t, i) => ({ goal: `Do: ${t.item}`, after: i ? [i] : [], source: t.item, ...(t.milestone ? { milestone: t.milestone } : {}) }));
 if (env.FAKE_ENV_LOG) {
   // A local model's call (Ollama): where it goes, with which token and model aliases; never an API key.
   const local = env.ANTHROPIC_BASE_URL
@@ -501,6 +532,19 @@ if (prompt.startsWith("You are the group coordinator.")) {
   // orch learn: a read-only pass that returns the project brief.
   log(`learn: called old=${prompt.includes("The current project brief")}`);
   reply(JSON.stringify({ brief: "FAKE BRIEF learned: node project, src/ holds the code, tests in test/." }));
+} else if (prompt.includes("Check this repository's task list")) {
+  // orch tasks: TODO.md's items (todoItems) with a note, or a question for one that needs the owner; the open ones not
+  // in the queue become goals.
+  const progress = todoItems().map((t) => ({
+    ...t,
+    ...(t.status === "needs-you" ? { question: "Which one should it be?" } : { note: t.status === "open" ? "not in the code yet" : "in the code" }),
+  }));
+  log(`tasks: called queueShown=${prompt.includes("Already in the queue") || prompt.includes("The queue is empty")} brief=${prompt.includes("FAKE BRIEF")}`);
+  reply(JSON.stringify({ file: progress.length ? "TODO.md" : "", progress: [...progress, { item: "junk", status: "maybe" }], goals: todoGoals() }));
+} else if (prompt.includes("Produce the plan") && prompt.includes("do not plan a build") && /^Goal: (what'?s next|make goals)/im.test(prompt)) {
+  // A goal that asks for goals: the architect answers with the open TODO.md items instead of a plan.
+  log(`architect: proposed goals queueShown=${prompt.includes("Already in the queue") || prompt.includes("The queue is empty")}`);
+  reply(JSON.stringify({ summary: "next goals from TODO.md", goals: todoGoals() }));
 } else if (prompt.includes("Produce the plan")) {
   const flag = ".orchestrator/fake-bad-plan-done";
   if (env.FAKE_BAD_PLAN_ONCE && !existsSync(flag)) {

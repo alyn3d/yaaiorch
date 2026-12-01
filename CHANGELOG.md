@@ -11,6 +11,18 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 - `orch local`: lists Ollama's models with their context and whether they call tools (`status`), makes one test call (`check`), makes a 32k-context copy that loads on your GPU, with fewer layers on it when it runs out of memory (`fit`), and sets the repo's local model (`use`). `orch doctor` checks Ollama and the local model for a repo that uses one (or with `--local`).
 - A **Local:** button at the top of each repo page, next to **Claude:**, shows the repo's Ollama model and whether it is ready (a dot: green ready, amber needs a step, grey none or no Ollama). It opens the list of Ollama's models with their context and tool status, where you check a model's tool calls, make a 32k copy and pick the one this repo uses; without Ollama it says how to get it running. The Power menu and its tooltip explain `hybrid` and `local`.
 
+## [0.7.6] - 2026-12-01
+
+### Added
+
+- **Check tasks** (under Big brief and in a repo's ⋯ menu; `orch tasks`): one read-only architect call finds the repo's task list, roadmap or backlog, says for each item whether the code has it (done, partial, open) and proposes the next goals from what is open. They open under Big brief to edit, then queue or queue and start; they are queued as plain goals (no brief, no coverage check), and an item already in the queue is never proposed or queued again.
+- A goal that asks for goals ("what's next?", "make goals from the task list") gets them proposed the same way instead of built: it skips the direct attempt, the architect answers with goals, and the run ends as "proposed".
+- A goal from the task list (or a one-line backlog item) ticks its `- [ ]` item off when it passes, committed with the goal's work (on its branch and in its pull request with `--branch` / `--pr`).
+- **Refill** in the queue section (`loop --refill N`, config `refill`): whenever the queue runs dry, the loop checks the task list and queues its next N goals by itself, again once another goal is done, until nothing is open, the loop budget is spent, or every goal of the last two refills failed. It needs a loop budget (`--max-cost-total`, the queue's **Budget $** or a daily budget). New `refill` event, with a notification.
+- Task-list items that are too vague to build or need your decision (a provider, a price, a design choice) come back as **needs you** with one question, in Check tasks and in refill notifications; they are never queued or guessed at.
+- Refill stays in one milestone: when the task list has milestone or version headings, a loop only queues goals from the first milestone with open items, and stops with a notification once that milestone is done ("0.2 done, next up: 0.3"). Run the queue again to start the next one.
+- **Remove** on a queue goal (`orch remove ID`): takes it out of the queue unless it is running; goals that waited on it no longer do. Removed goals are listed under **Removed** in the queue card, where **Restore** (`orch restore ID`, `orch removed`) puts one back. While removed, its task-list item or issue is not queued again by intake, Check tasks or Refill.
+
 ### Changed
 
 - The landing page catches up with 0.7.3–0.7.5: Continue in Claude Code, plain-words failure explanations, `@` files and pasted screenshots in the goal box, the context meter, the desktop tray, taskbar progress and clickable notifications, one-click fixes for the first-run checks, usage per Claude account in Mission control, and the free usage refresh. Its screenshots are retaken (task cards with the context meter and Continue, Mission control and the Accounts page with two accounts).
@@ -669,7 +681,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.6...HEAD
+[0.7.6]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/alyn3d/yaaiorch/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/alyn3d/yaaiorch/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/alyn3d/yaaiorch/compare/v0.7.2...v0.7.3

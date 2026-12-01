@@ -11,7 +11,7 @@ import { openExternal } from "./links";
 import { pluginOpts } from "./Plugins";
 import type { Finding, Power, Profile, RunView } from "./types";
 import { DiffViewer, RunPanel, TokenCount } from "./RunView";
-import { BriefBox } from "./Brief";
+import { BriefBox, CHECK_TASKS_TIP } from "./Brief";
 import { OpenIn } from "./OpenIn";
 import { AccountMenu } from "./AccountMenu";
 import { LocalModelButton } from "./LocalModel";
@@ -27,6 +27,7 @@ import {
   ListChecks,
   ListOrdered,
   ListPlus,
+  ListTodo,
   Play,
   Repeat,
   Share2,
@@ -243,7 +244,7 @@ export const RepoView = memo(function RepoView({
   };
   const badSettings = !!models.error;
   const total = Number(queueBudget);
-  const loopOpts = { ...opts, maxCostTotal: total > 0 ? total : undefined };
+  const loopOpts = { ...opts, maxCostTotal: total > 0 ? total : undefined, ...(settings.refill > 0 ? { refill: settings.refill } : {}) };
   const labelOk = /^[\w .:/-]{1,50}$/.test(label.trim());
   const progress = briefProgress(state.queue);
   const rounds = state.lastRun?.state ?? [];
@@ -320,6 +321,13 @@ export const RepoView = memo(function RepoView({
                 title:
                   "Read-only: the architect studies the repo and writes .orchestrator/brief.md (stack, layout, conventions, commands), which every later goal and its agents reuse. Runs at this power tier; one agent call.",
                 onClick: () => void call("learn", opts),
+              },
+              {
+                label: "Check tasks",
+                icon: <ListTodo size={15} strokeWidth={2} aria-hidden />,
+                disabled: busy || badSettings,
+                title: CHECK_TASKS_TIP,
+                onClick: () => void call("tasks", opts),
               },
               {
                 label: "Share to CLAUDE.md",
@@ -711,6 +719,20 @@ export const RepoView = memo(function RepoView({
                   onChange={(e) => setSettings({ ...settings, queueBudget: e.target.value })}
                 />
               </label>
+              <label
+                title={
+                  "Refill from tasks\nWhen the queue runs dry, Process queue and Loop check the repo's task list (as Check tasks) and queue this many of its next goals without asking, again once another goal is done. A goal that passes ticks its item off. Refilling stops when nothing is new, the budget is spent, or every goal of the last two refills failed. Needs Budget $ or a daily budget. Off: 0."
+                }
+              >
+                Refill
+                <select value={settings.refill} onChange={(e) => setSettings({ ...settings, refill: Number(e.target.value) })}>
+                  {[0, 1, 2, 3, 5, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n ? `${n} goal${n === 1 ? "" : "s"}` : "off"}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
             <details className="intake-box" open={!!label.trim() || undefined}>
               <summary>GitHub issues</summary>
@@ -801,12 +823,47 @@ export const RepoView = memo(function RepoView({
                           Retry
                         </button>
                       )}
+                      {i.status !== "running" && (
+                        <button
+                          className="small ghost queue-remove"
+                          title={
+                            "Remove\nTake this goal out of the queue. Goals that waited on it no longer do. If it came from the task list or an issue, intake and Refill will not queue it again."
+                          }
+                          aria-label={`Remove goal #${i.id}`}
+                          onClick={() => call("remove", { id: i.id })}
+                        >
+                          <XIcon size={14} strokeWidth={2} aria-hidden />
+                        </button>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             ) : (
               <p className="empty">The queue is empty. Add a goal above, split a big brief, or import issues.</p>
+            )}
+            {state.removed && state.removed.length > 0 && (
+              <details className="removed-box">
+                <summary>Removed ({state.removed.length})</summary>
+                <ul className="removed-list">
+                  {state.removed.map((r) => (
+                    <li key={r.id}>
+                      <span className="queue-goal">
+                        <span className="queue-id">#{r.id}</span> {r.goal.split("\n")[0]}
+                      </span>
+                      <button
+                        className="small"
+                        title={
+                          "Restore\nPut it back at the end of the queue, pending. If it came from the task list or an issue, Check tasks, Refill and intake see it again."
+                        }
+                        onClick={() => call("restore", { id: r.id })}
+                      >
+                        Restore
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
           </section>
         </div>

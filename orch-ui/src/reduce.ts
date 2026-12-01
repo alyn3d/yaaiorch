@@ -100,6 +100,8 @@ export function reduce(run: RunView | null, ev: OrchEvent): RunView | null {
           error: ev.usageLimit && ev.resetAt ? `${ev.error} (resets ${new Date(ev.resetAt).toLocaleString()})` : ev.error,
           cost: ev.cost ?? run.cost,
           tokens: ev.tokens ?? run.tokens,
+          // Goals proposed instead of a plan: the architect's call is over though no plan came.
+          ...(typeof ev.proposed === "number" ? { proposed: ev.proposed, rounds: run.rounds.map((r) => ({ ...r, architect: "done" as const })) } : {}),
         }
       );
     case "round_start":
