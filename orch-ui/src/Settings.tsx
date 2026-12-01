@@ -19,12 +19,23 @@ const TIER_MODELS: Record<Power, Record<Role, string>> = {
   heavy: { architect: "opus", impl: "sonnet", heavy: "opus", qa: "opus", dev: "opus" },
   balanced: { architect: "sonnet", impl: "sonnet", heavy: "opus", qa: "opus", dev: "opus" },
   economy: { architect: "sonnet", impl: "haiku", heavy: "sonnet", qa: "sonnet", dev: "sonnet" },
+  // "local": the repo's config local.model on Ollama (orch local).
+  hybrid: { architect: "sonnet", impl: "local", heavy: "sonnet", qa: "sonnet", dev: "local" },
+  local: { architect: "local", impl: "local", heavy: "local", qa: "local", dev: "local" },
 };
 
 /** The power tiers as PickMenu options, best first, each with the models it uses. */
-export const POWER_OPTIONS: PickOption[] = (["max", "heavy", "balanced", "economy"] as Power[]).map((p) => {
+export const POWER_OPTIONS: PickOption[] = (["max", "heavy", "balanced", "economy", "hybrid", "local"] as Power[]).map((p) => {
   const t = TIER_MODELS[p];
-  return { value: p, label: p, note: p === "max" ? "opus everywhere" : `plans ${t.architect} · builds ${t.impl} · QA ${t.qa}` };
+  const note =
+    p === "max"
+      ? "opus everywhere"
+      : p === "hybrid"
+        ? `plans ${t.architect} · builds on your Ollama model, free · QA ${t.qa}`
+        : p === "local"
+          ? "your Ollama model for every role · free, nothing sent to Claude"
+          : `plans ${t.architect} · builds ${t.impl} · QA ${t.qa}`;
+  return { value: p, label: p, note };
 });
 /** What a run does at the usage limit. */
 export const LIMIT_OPTIONS: PickOption[] = [
@@ -99,7 +110,7 @@ export const DEFAULT_SETTINGS: RunSettings = {
 };
 
 const NAME = /^[\w-]+$/;
-const MODEL = /^[\w.:[\]-]+$/;
+const MODEL = /^[\w.:/[\]-]+$/;
 
 /** Turn the settings into orch's --model spec, or report what is wrong with them. */
 export function modelSpec(s: RunSettings): { spec?: string; error?: string } {
@@ -122,7 +133,8 @@ export function modelSpec(s: RunSettings): { spec?: string; error?: string } {
 }
 
 const settingsKey = (repo: string) => `yaaiorch.settings:${repo}`;
-const isPower = (value: unknown): value is Power => value === "max" || value === "heavy" || value === "balanced" || value === "economy";
+const POWERS: readonly unknown[] = ["max", "heavy", "balanced", "economy", "hybrid", "local"];
+const isPower = (value: unknown): value is Power => POWERS.includes(value);
 const isRefill = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10;
 const isBudget = (value: unknown): value is string => typeof value === "string" && (value === "" || Number.isFinite(Number(value)));
 

@@ -8,7 +8,7 @@
 // No imports and no runtime code besides EVENT_TYPES: the UI imports this file too. Payloads describe what orch sends
 // today; readers of old run histories still guard against missing fields.
 
-export type EventPower = "max" | "heavy" | "balanced" | "economy";
+export type EventPower = "max" | "heavy" | "balanced" | "economy" | "hybrid" | "local";
 export type EventPhase = "foundation" | "build" | "verify";
 export type EventGroupRole = "backend" | "frontend";
 export type EventTokens = { input: number; output: number; cacheRead: number; cacheCreation: number };

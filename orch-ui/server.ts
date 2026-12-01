@@ -799,6 +799,32 @@ const doctor = (s: Session, pr = false) =>
     ),
   );
 
+/**
+ * `orch local [use|check|fit MODEL] --json` in a repo. A failed tool check exits 1 with its JSON on stdout; any other
+ * failure rejects with orch's message. fit loads the model, which can take minutes.
+ */
+const orchLocal = (repo: string, args: string[]) =>
+  new Promise<unknown>((ok, fail) =>
+    execFile(
+      process.execPath,
+      [...ORCH_CMD, "local", ...args, "--json"],
+      { cwd: repo, env: envAt(repo), encoding: "utf8", windowsHide: true, timeout: 15 * 60_000 },
+      (err, stdout, stderr) => {
+        const line = stdout
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith("{"))
+          .at(-1);
+        try {
+          if (line) return ok(JSON.parse(line));
+        } catch {
+          /* fall through to the error */
+        }
+        const why = (stderr || err?.message || "orch local failed").trim().split(/\r?\n/).at(-1) ?? "";
+        fail(new Error(why.replace(/^Error: /, "")));
+      },
+    ),
+  );
+
 /** Through `orch add`, which edits the queue under its lock, so a running loop never loses the new goal. */
 const addGoal = (s: Session, goal: string) =>
   new Promise<void>((ok, fail) =>
@@ -1323,6 +1349,11 @@ http
         );
         return json(200, JSON.parse(result));
       }
+      if (url.pathname === "/api/local" && req.method === "GET") {
+        // Ollama and its models as this repo sees them (its config "local"): orch local --json.
+        const s = mustGet(url.searchParams.get("repo"));
+        return json(200, await orchLocal(s.repo, []));
+      }
       if (url.pathname === "/api/files" && req.method === "GET") {
         // The goal box's @-mentions: the repo's files (tracked and new, not ignored), never .orchestrator; none outside Git.
         // A group lists both member repos' files, each prefixed with its role ("frontend:src/App.tsx").
@@ -1649,6 +1680,13 @@ http
             ),
           );
           return json(200, { ok: true });
+        }
+        if (url.pathname === "/api/local") {
+          // use: the repo's local model (config); check: one test call; fit: a 32k-context copy in Ollama (minutes).
+          if (!["use", "check", "fit"].includes(b.action)) return json(400, { error: "invalid local action" });
+          if (typeof b.model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,200}$/.test(b.model)) return json(400, { error: "invalid model name" });
+          if (b.action === "use" && (s.child || s.pending)) return json(409, { error: "wait until this repo is idle" });
+          return json(200, await orchLocal(s.repo, [b.action, b.model]));
         }
         if (url.pathname === "/api/repo-profile") {
           // Which Claude account this repo's agents use: a profile id, or null for the default.

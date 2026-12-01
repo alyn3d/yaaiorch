@@ -3355,3 +3355,176 @@ describe("browser checks (fake claude, real browser)", { timeout: 300_000 }, () 
     assert.match(bad.detail, /must be on this machine/);
   });
 });
+
+// Local models: the fake claude answers as usual, orch talks to a fake Ollama in its own process (orch runs under
+// spawnSync, which blocks this one).
+describe("local models (fake claude, fake Ollama)", { timeout: 300_000 }, () => {
+  /** Start test/fake-ollama.mjs with these options; resolves with its URL and a stop function. */
+  const fakeOllama = (opts) =>
+    new Promise((ok, fail) => {
+      const child = spawn(process.execPath, [join(ROOT, "test", "fake-ollama.mjs")], { env: { ...process.env, FAKE_OLLAMA: JSON.stringify(opts) } });
+      let out = "";
+      child.stdout.on("data", (d) => {
+        out += d;
+        const m = /PORT (\d+)/.exec(out);
+        if (m) ok({ url: `http://127.0.0.1:${m[1]}`, stop: () => child.kill() });
+      });
+      child.on("error", fail);
+      child.on("exit", (code) => fail(new Error(`fake Ollama exited ${code}`)));
+    });
+  const models = { "m:32k": { ctx: 32768, tools: true }, "m:7b": { tools: false } };
+
+  test("--power local: every call goes to Ollama with the local model, costs nothing and ignores --max-cost's per-call cap", async () => {
+    const o = await fakeOllama({ models });
+    try {
+      const dir = repo();
+      writeConfig(dir, { local: { model: "m:32k" } });
+      const envLog = `${dir}.env.log`;
+      const r = orch(dir, ["run", "x", "--max-rounds", "1", "--power", "local", "--max-cost", "0.10"], {
+        ORCH_OLLAMA_URL: o.url,
+        FAKE_QA: "pass",
+        FAKE_COST: "0.5",
+        FAKE_ENV_LOG: envLog,
+        ANTHROPIC_API_KEY: "sk-ant-should-never-reach-ollama",
+      });
+      assert.equal(r.code, 0, r.out);
+      const start = r.last("round_start");
+      assert.deepEqual(new Set(Object.values(start.models)), new Set(["ollama/m:32k"]));
+      const calls = r.calls.filter((c) => c.startsWith("call "));
+      assert.ok(calls.length >= 3, r.calls.join("\n"));
+      for (const c of calls) {
+        assert.match(c, / model=m:32k /, "the bare Ollama name goes to claude --model");
+        assert.match(c, / cap=null /, "no --max-budget-usd: the CLI's made-up price would stop the call");
+      }
+      const env = readFileSync(envLog, "utf8").trim().split(/\r?\n/);
+      for (const line of env) assert.match(line, new RegExp(`base=${o.url} token=ollama sonnet=m:32k apikey=- `), line);
+      assert.equal(r.last("goal_end").cost ?? 0, 0, "local calls cost nothing");
+      assert.equal(lastRun(dir).cost, 0);
+    } finally {
+      o.stop();
+    }
+  });
+
+  test("hybrid: implementers local, the rest on Claude; a failed local round moves up to economy at once", async () => {
+    const o = await fakeOllama({ models });
+    try {
+      const dir = repo();
+      writeConfig(dir, { local: { model: "m:32k" } });
+      const envLog = `${dir}.env.log`;
+      const r = orch(dir, ["run", "x", "--max-rounds", "2", "--power", "hybrid"], { ORCH_OLLAMA_URL: o.url, FAKE_QA: "fail-once", FAKE_ENV_LOG: envLog });
+      assert.equal(r.code, 0, r.out);
+      const [first, second] = r.ev("round_start");
+      assert.equal(first.power, "hybrid");
+      assert.equal(first.models.impl, "ollama/m:32k");
+      assert.equal(first.models.architect, "sonnet");
+      const stuck = r.last("stuck");
+      assert.equal(stuck.action, "escalate");
+      assert.match(stuck.reason, /local model/);
+      assert.equal(second.power, "economy");
+      assert.equal(second.models.impl, "haiku");
+      const env = readFileSync(envLog, "utf8").trim().split(/\r?\n/);
+      assert.ok(
+        env.some((l) => l.startsWith("fe base=") || l.startsWith("be base=")),
+        "round 1's implementers ran locally",
+      );
+      assert.ok(
+        env.some((l) => /^architect configdir=/.test(l)),
+        "the architect never goes to Ollama",
+      );
+    } finally {
+      o.stop();
+    }
+  });
+
+  test("local.escalate false keeps a failing hybrid run local", async () => {
+    const o = await fakeOllama({ models });
+    try {
+      const dir = repo();
+      writeConfig(dir, { local: { model: "m:32k", escalate: false } });
+      const r = orch(dir, ["run", "x", "--max-rounds", "2", "--power", "hybrid"], { ORCH_OLLAMA_URL: o.url, FAKE_QA: "fail-once" });
+      assert.equal(r.code, 0, r.out);
+      assert.deepEqual(
+        r.ev("round_start").map((e) => e.power),
+        ["hybrid", "hybrid"],
+      );
+    } finally {
+      o.stop();
+    }
+  });
+
+  test("a model with too little context or no Ollama at all stops the goal before any agent runs", async () => {
+    const o = await fakeOllama({ models });
+    try {
+      const dir = repo();
+      writeConfig(dir, { local: { model: "m:7b" } });
+      const r = orch(dir, ["run", "x", "--max-rounds", "2", "--power", "local"], { ORCH_OLLAMA_URL: o.url });
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /m:7b loads with 4096 tokens of context.*orch local fit m:7b/);
+      assert.equal(r.calls.filter((c) => c.startsWith("call ")).length, 0, r.calls.join("\n"));
+      assert.equal(r.ev("round_start").length, 1, "a fatal error: no second round");
+    } finally {
+      o.stop();
+    }
+    const dir = repo();
+    writeConfig(dir, { local: { model: "m:32k" } });
+    const r = orch(dir, ["run", "x", "--power", "local"], { ORCH_OLLAMA_URL: "http://127.0.0.1:9" });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /Ollama is not reachable at http:\/\/127\.0\.0\.1:9/);
+    const noModel = repo();
+    const r2 = orch(noModel, ["run", "x", "--power", "local"], { ORCH_OLLAMA_URL: "http://127.0.0.1:9" });
+    assert.equal(r2.code, 1, r2.out);
+    assert.match(r2.out, /no local model set/);
+  });
+
+  test("orch local: status, check, use and fit; doctor reports Ollama for a repo that uses it", async () => {
+    const home = mkdtempSync(join(tmpdir(), "yaaiorch-home-"));
+    dirs.push(home);
+    const o = await fakeOllama({ models: { ...models, "big:30b": { layers: 40 } }, oomAbove: 20 });
+    try {
+      const dir = repo();
+      const env = { ORCH_OLLAMA_URL: o.url, YAAIORCH_HOME: home };
+      const json = (args) => {
+        const r = orch(dir, [...args, "--json"], env);
+        // fit reports progress on stderr, which orch() merges in: take the JSON line.
+        const line = r.out
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith("{") || l.startsWith("["))
+          .at(-1);
+        return { code: r.code, out: r.out, j: JSON.parse(line) };
+      };
+      assert.deepEqual(
+        json(["doctor"]).j.filter((f) => /ollama|local/.test(f.name)),
+        [],
+        "no Ollama findings for a repo that does not use it",
+      );
+      const st = json(["local"]).j;
+      assert.equal(st.reachable, true);
+      assert.equal(st.version, "0.40.19");
+      assert.deepEqual(
+        st.models.map((m) => [m.name, m.ctx, m.ctxSet]),
+        [
+          ["m:32k", 32768, true],
+          ["m:7b", 4096, false],
+          ["big:30b", 4096, false],
+        ],
+      );
+      assert.equal(json(["local", "check", "m:32k"]).j.ok, true);
+      const bad = json(["local", "check", "m:7b"]);
+      assert.equal(bad.code, 1);
+      assert.equal(bad.j.ok, false);
+      assert.equal(json(["local"]).j.models.find((m) => m.name === "m:7b").tools, false, "the probe is remembered");
+      assert.match(json(["local", "use", "m:7b"]).j.warning, /4096 tokens.*orch local fit m:7b/);
+      const fit = json(["local", "fit", "big:30b"]);
+      assert.deepEqual(fit.j, { name: "big:30b-32k", numGpu: 20 }, fit.out);
+      json(["local", "use", "big:30b-32k"]);
+      const doctor = json(["doctor"]).j;
+      const by = Object.fromEntries(doctor.filter((f) => /ollama|local/.test(f.name)).map((f) => [f.name, f]));
+      assert.equal(by.ollama.level, "ok");
+      assert.equal(by["local model"].level, "ok");
+      assert.match(by["local model"].detail, /big:30b-32k, 32768 tokens/);
+      assert.equal(by["local tools"].level, "warn", "not probed yet");
+    } finally {
+      o.stop();
+    }
+  });
+});

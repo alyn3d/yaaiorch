@@ -216,6 +216,37 @@ your own repos; give a profile its own **Daily $** on the Accounts page. Agent M
 A group's two repos must use the same account. On the command line the same is `CLAUDE_CONFIG_DIR=<folder> orch …`,
 and `orch account [--login]` shows (or logs in) the account in use.
 
+### Local models (Ollama)
+
+Agents can run on a model on your own computer through [Ollama](https://ollama.com) (0.14 or newer). They are
+still Claude Code sessions with the same tools, permissions and checks; only the model behind them changes, so
+they use no Claude tokens and cost nothing. Your Claude login is never sent to Ollama.
+
+```bash
+ollama pull qwen3-coder:30b
+orch local fit qwen3-coder:30b     # a copy with 32k of context that loads on your GPU: qwen3-coder:30b-32k
+orch local check qwen3-coder:30b-32k   # one test call: does it really call tools?
+orch local use qwen3-coder:30b-32k     # this repo's local model (config "local": {"model": ...})
+orch run "<goal>" --power hybrid
+```
+
+In the app, the **Local:** button at the top of a repo page, next to **Claude:**, shows whether Ollama is running and
+which model the repo uses (a green dot: ready); it opens the model list with the same steps (check tools, make a 32k
+copy, use it for this repo).
+
+- **`--power hybrid`**: the implementers (and the direct attempt) run locally; the architect and QA stay on Claude
+  (Sonnet). A round that fails on the local model moves up to `economy` at once, so a weak local attempt costs
+  time, not a wrong result. **`--power local`**: every role local, nothing sent to Anthropic.
+- Per role: `--model impl=local` or `--model be=ollama/<model>`.
+- The model must call tools for real: some (qwen2.5-coder, for one) write the call as text and change nothing.
+  Ollama loads models with 4096 tokens of context, and Claude Code needs about 12,000 for its own instructions, so
+  use the copy `orch local fit` makes.
+- Local calls run one at a time (`local.maxParallel`), get three times `--agent-timeout` (`local.timeoutScale`) and
+  never resume a Claude session (or the other way round). `local.escalate: false` keeps a failing run local.
+  Ollama on another computer: `local.baseUrl` plus `local.allowRemote: true` (your code goes there).
+- On a laptop with an 8 GB GPU, `qwen3-coder:30b` fixed a one-line bug correctly in about 3.5 minutes; smaller
+  dense models were slower and wrong. `orch doctor` shows how much of the model fits in GPU memory.
+
 ### Repo groups (backend and frontend)
 
 A group runs one goal across a backend repo and a frontend repo. Version 1 is exactly one backend and one frontend.

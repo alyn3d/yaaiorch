@@ -856,6 +856,138 @@
         }
       }
 
+      /* Local models: copy first, then a mock window of the repo header and the Local model popup. */
+      .local-highlight {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 490px);
+        padding-top: 72px;
+      }
+
+      .local-copy code {
+        color: var(--text);
+        font-size: 0.92em;
+      }
+
+      .local-mock {
+        margin: 0;
+      }
+
+      .local-mock .mock-head span:last-child {
+        display: flex;
+        gap: 8px;
+      }
+
+      .local-mock .mock-head .mock-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .mock-dot {
+        width: 7px;
+        height: 7px;
+        margin-right: 2px;
+        border-radius: 50%;
+        background: var(--green);
+      }
+
+      .mock-dialog {
+        margin-top: 16px;
+        padding: 14px;
+        border: 1px solid #343d55;
+        border-radius: 12px;
+        background: #121725;
+        box-shadow: 0 18px 44px rgb(0 0 0 / 40%);
+      }
+
+      .mock-dialog > b {
+        display: block;
+        font-size: 14px;
+      }
+
+      .mock-dialog > small {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .mock-models {
+        display: grid;
+        gap: 6px;
+        margin-top: 12px;
+      }
+
+      .mock-model {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 10px;
+        align-items: center;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: #0f1320;
+      }
+
+      .mock-model.is-selected {
+        box-shadow: inset 0 0 0 1px rgb(124 140 255 / 55%);
+      }
+
+      .mock-model code {
+        color: var(--text);
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      .mock-model small {
+        grid-column: 1;
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+
+      .mock-badge {
+        grid-row: 1 / span 2;
+        grid-column: 2;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        white-space: nowrap;
+      }
+
+      .mock-badge.is-ready {
+        background: rgb(63 207 142 / 14%);
+        color: var(--green);
+      }
+
+      .mock-badge.is-bad {
+        background: rgb(255 107 107 / 14%);
+        color: #ff8f8f;
+      }
+
+      .mock-badge.is-warn {
+        background: rgb(245 184 75 / 14%);
+        color: #f5b84b;
+      }
+
+      .local-mock figcaption {
+        margin-top: 14px;
+        color: var(--muted);
+        font-size: 14px;
+        text-align: center;
+      }
+
+      @media (max-width: 800px) {
+        .local-highlight {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      /* Narrow: the header's two buttons go under the repo name. */
+      @media (max-width: 560px) {
+        .local-mock .mock-head,
+        .local-mock .mock-head span:last-child {
+          flex-wrap: wrap;
+          justify-content: flex-start;
+        }
+      }
+
       @media (max-width: 560px) {
         .mock-body {
           grid-template-columns: minmax(0, 1fr);
@@ -1445,7 +1577,7 @@
           grid-column: 1 / -1;
         }
 
-        /* Two columns: next to card 11, which would otherwise sit alone in its row. */
+        /* Two columns: a full-width card sits beside the card before it rather than leave that one alone in its row. */
         .feature-full {
           grid-column: auto;
         }
@@ -1696,7 +1828,7 @@
       .ruler-nav a.is-current { --s: 1.4; color: var(--text); }
       .ruler-nav a:hover { color: var(--text); }
       .ruler-nav a:focus-visible { border-radius: 3px; outline: 2px solid var(--blue); outline-offset: 3px; }
-      #overview, #inside, #highlights, #mission, #remote, #accounts, #get-started, #build { scroll-margin-top: 96px; }
+      #overview, #inside, #highlights, #mission, #remote, #accounts, #local, #get-started, #build { scroll-margin-top: 96px; }
       @media (prefers-reduced-motion: reduce) { .ruler-nav a, .ruler-hover { transition: none !important; } }
 
       /* Navbar logo shimmer: every 12s a soft diagonal light sweep and a faint scanline beam cross the mark,
@@ -1764,7 +1896,7 @@
           <p class="requirements">
             Desktop app for Windows, macOS and Linux. The CLI runs wherever Node.js 20+ does. Needs
             Claude Code (installed and logged in) and git; the desktop app brings its own Node.js. The GitHub CLI is
-            optional, for opening pull requests on GitHub.
+            optional, for opening pull requests on GitHub, and so is Ollama, for local models.
           </p>
           <p class="audience">
             <strong class="audience-tip" tabindex="0" aria-describedby="audience-tip">Built for developers.<span role="tooltip" id="audience-tip">If you're a CEO and think this lets you do what developers do… think again.</span></strong> YAAIORCH speeds up work you could do and review yourself. It doesn't
@@ -1967,11 +2099,11 @@
           </div>
           <div class="trust-item">
             <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></svg></span>
-            <div><strong>Issue to pull request</strong><span>Picks up labelled issues, opens the PR, fixes failing CI.</span></div>
+            <div><strong>Task list to pull request</strong><span>Works through your TODO or labelled issues, opens the PR, fixes CI.</span></div>
           </div>
           <div class="trust-item">
-            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></span>
-            <div><strong>Backend and frontend, one goal</strong><span>One API contract, checked live against the backend.</span></div>
+            <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg></span>
+            <div><strong>Build on your own GPU</strong><span>Local models through Ollama: no Claude tokens for that work.</span></div>
           </div>
           <div class="trust-item">
             <span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span>
@@ -2093,7 +2225,7 @@
           <figcaption>Simulated: a work repo on the work account, a side project on your own.</figcaption>
         </figure>
         <div class="remote-copy accounts-copy">
-          <span class="eyebrow">New · Claude accounts</span>
+          <span class="eyebrow">Claude accounts</span>
           <h2 id="accounts-title">Work account for work. <span class="gradient">Yours for the rest.</span></h2>
           <p>
             Give each repo its own Claude login, the way an editor profile works. Client repos run on your work
@@ -2116,6 +2248,72 @@
             </li>
           </ul>
         </div>
+      </section>
+
+      <section class="wrap remote-highlight local-highlight" id="local" aria-labelledby="local-title">
+        <div class="remote-copy local-copy">
+          <span class="eyebrow">New · Local models</span>
+          <h2 id="local-title">Your GPU builds.<br /> <span class="gradient">Claude plans and checks.</span></h2>
+          <p>
+            Run agents on a model on your own computer through Ollama: no Claude tokens and no cost for that work. They
+            are still Claude Code sessions with the same tools, files and checks; only the model behind them changes.
+            Pick it in a repo's header, next to the Claude account.
+          </p>
+          <ul class="remote-points">
+            <li>
+              <b>hybrid: build locally, judge on Claude.</b> The implementers run on your GPU while the architect plans and
+              QA reviews on Claude. A round that fails locally moves up to a Claude tier at once, so a weak local model
+              costs a round, not the goal.
+            </li>
+            <li>
+              <b>local: every role on your machine.</b> Planning, building and QA all run on the local model, with no
+              Claude tokens at all. Your checks still decide every round.
+            </li>
+            <li>
+              <b>Honest about hardware.</b> A model has to call tools for real and load with at least 16k of context; the
+              app checks both, and makes a 32k copy that fits your GPU. On an 8 GB laptop GPU,
+              <code>qwen3-coder:30b</code> fixed a bug in about 3.5 minutes, while 7–8B models failed. Slower than Claude,
+              and not yet measured on the evals.
+            </li>
+          </ul>
+        </div>
+        <figure class="local-mock" aria-label="Simulated YAAIORCH window: a repo's Local model button and the list of Ollama models">
+          <div class="mock-window">
+            <div class="mock-bar"><i></i><i></i><i></i><span>YAAIORCH / client-api</span></div>
+            <div class="mock-main">
+              <div class="mock-head">
+                <b>client-api</b>
+                <span>
+                  <span class="mock-button">Claude: <strong>Work</strong> ▾</span>
+                  <span class="mock-button"><i class="mock-dot"></i>Local: <strong>qwen3-coder:30b-32k</strong></span>
+                </span>
+              </div>
+              <div class="mock-dialog" aria-hidden="true">
+                <b>Local model</b>
+                <small>Ollama at localhost:11434</small>
+                <div class="mock-models">
+                  <div class="mock-model is-selected">
+                    <code>qwen3-coder:30b-32k</code><span class="mock-badge is-ready">ready</span>
+                    <small>30.5B · Q4_K_M · 18.6 GB · 32k context · in use</small>
+                  </div>
+                  <div class="mock-model">
+                    <code>qwen3-coder:30b</code><span class="mock-badge is-bad">4k context</span>
+                    <small>30.5B · Q4_K_M · 18.6 GB · 4k context (default)</small>
+                  </div>
+                  <div class="mock-model">
+                    <code>qwen2.5-coder:7b</code><span class="mock-badge is-bad">no tools</span>
+                    <small>7.6B · Q4_K_M · 4.7 GB · 32k context</small>
+                  </div>
+                  <div class="mock-model">
+                    <code>qwen3:8b</code><span class="mock-badge is-warn">unchecked</span>
+                    <small>8.2B · Q4_K_M · 5.2 GB · 40k context</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption>Simulated: a 32k copy ready to build; the 4k default and a model without tool calls are flagged.</figcaption>
+        </figure>
       </section>
 
       <section class="wrap content" id="how-it-works" aria-labelledby="how-title">
@@ -2212,14 +2410,22 @@
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">11</span>
+            <h3>It works through your task list</h3>
+            <p>
+              Check tasks reads your TODO against the code and proposes what's next. Refill keeps the queue going one
+              milestone at a time; what only you can decide comes back as a question.
+            </p>
+          </article>
+          <article class="feature">
+            <span class="feature-mark" aria-hidden="true">12</span>
             <h3>Agent M: you approve every command</h3>
             <p>
               Agents ask to install or generate; each command waits for Allow, Always allow or Deny. Its chat answers
               questions about your setup and runs.
             </p>
           </article>
-          <article class="feature feature-full">
-            <span class="feature-mark" aria-hidden="true">12</span>
+          <article class="feature feature-wide">
+            <span class="feature-mark" aria-hidden="true">13</span>
             <h3>Measured in the open</h3>
             <p>
               Real runs graded by hidden tests the agents never see. <a class="text-link"
@@ -2392,7 +2598,7 @@
         // Sections fade up as they enter; siblings follow each other by 90 ms.
         const targets = [
           ...document.querySelectorAll(
-            ".workflow, .shot-intro, .shot-stage, .eval-proof, .trust-item, .remote-copy > *, .remote-phone, .mission-shot, .accounts-mock, .section-heading, .feature, .getting-started > *, .cta > *",
+            ".workflow, .shot-intro, .shot-stage, .eval-proof, .trust-item, .remote-copy > *, .remote-phone, .mission-shot, .accounts-mock, .local-mock, .section-heading, .feature, .getting-started > *, .cta > *",
           ),
         ];
         const siblings = new Map();
@@ -2457,6 +2663,7 @@
           ["mission", "Mission control"],
           ["remote", "Remote"],
           ["accounts", "Accounts"],
+          ["local", "Local models"],
           ["how-it-works", "How it works"],
           ["get-started", "Get started"],
           ["build", "Build"],

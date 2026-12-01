@@ -5,6 +5,16 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Added
+
+- Local models through Ollama: agents stay Claude Code sessions, but a role can run on a model on your own computer, with no Claude tokens and no cost. Power tiers `hybrid` (implementers local, planning and QA on Claude; a failed local round moves up to `economy` at once) and `local` (every role local), or per role with `--model impl=local` / `ollama/<model>`. Config `local` sets the model, Ollama's address (localhost unless `allowRemote`), calls at once, timeouts and escalation.
+- `orch local`: lists Ollama's models with their context and whether they call tools (`status`), makes one test call (`check`), makes a 32k-context copy that loads on your GPU, with fewer layers on it when it runs out of memory (`fit`), and sets the repo's local model (`use`). `orch doctor` checks Ollama and the local model for a repo that uses one (or with `--local`).
+- A **Local:** button at the top of each repo page, next to **Claude:**, shows the repo's Ollama model and whether it is ready (a dot: green ready, amber needs a step, grey none or no Ollama). It opens the list of Ollama's models with their context and tool status, where you check a model's tool calls, make a 32k copy and pick the one this repo uses; without Ollama it says how to get it running. The Power menu and its tooltip explain `hybrid` and `local`.
+
+### Changed
+
+- The landing page has a Local models section (hybrid and local, what a model needs, and the 8 GB GPU spike results, with a mock of the Local button and model list), a card and a highlight for working through your task list (Check tasks, Refill), and a highlight for building on your own GPU. Ollama is listed as optional in the requirements.
+
 ## [0.7.6] - 2026-12-01
 
 ### Added

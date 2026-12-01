@@ -74,6 +74,36 @@ export function findingHelp(f: Pick<Finding, "name" | "level" | "detail">): stri
         "Browser checks cannot run",
         "This repo has browser checks on: QA looks at the running web app in Chrome, Edge, Chromium or Brave. Install one of them (or turn browser checks off under Run settings).",
       );
+    case "ollama":
+      return lines(
+        "Ollama is not ready",
+        'This repo runs agents on a local model through Ollama (ollama.com). Start Ollama, or update it if it is older than 0.14, which is the first version Claude Code can talk to. If Ollama runs on another computer, set "local.baseUrl" (and "local.allowRemote") in .orchestrator/config.json.',
+      );
+    case "local model":
+      if (/none set/.test(f.detail))
+        return lines(
+          "No local model chosen",
+          'The hybrid and local power tiers need a local model. Pull one that calls tools well (qwen3-coder:30b is a good start), then run "orch local fit MODEL" and "orch local use" with the model it makes.',
+        );
+      if (/context/.test(f.detail))
+        return lines(
+          "The local model's context is too small",
+          'Ollama loads models with 4096 tokens of context unless told otherwise, and Claude Code needs about 12,000 just for its own instructions. "orch local fit MODEL" makes a copy with 32k of context that fits your GPU; use that one.',
+        );
+      return lines(
+        "The local model is missing",
+        'Ollama does not have the model this repo names. Download it with "ollama pull MODEL", or pick another with "orch local use".',
+      );
+    case "local tools":
+      return f.level === "warn"
+        ? lines(
+            "Tool calls not checked yet",
+            'An agent works by calling tools (read, edit, search). Some models write the call as text instead, and then nothing happens. "orch local check MODEL" makes one short test call to find out.',
+          )
+        : lines(
+            "This model cannot call tools",
+            "It answered the test with the tool call written as text, so Claude Code cannot use it: the agent would never read or edit a file. Pick a model made for agents, such as qwen3-coder.",
+          );
     case "pull requests":
       return lines(
         "Nowhere to push pull requests",
