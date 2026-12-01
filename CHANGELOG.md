@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-01
+
 ### Added
 
 - **Check tasks** (under Big brief and in a repo's ⋯ menu; `orch tasks`): one read-only architect call finds the repo's task list, roadmap or backlog, says for each item whether the code has it (done, partial, open) and proposes the next goals from what is open. They open under Big brief to edit, then queue or queue and start; they are queued as plain goals (no brief, no coverage check), and an item already in the queue is never proposed or queued again.
@@ -673,7 +675,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.6...HEAD
+[0.7.6]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/alyn3d/yaaiorch/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/alyn3d/yaaiorch/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/alyn3d/yaaiorch/compare/v0.7.2...v0.7.3
