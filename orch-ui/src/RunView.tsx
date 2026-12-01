@@ -477,7 +477,7 @@ export const RunPanel = memo(function RunPanel({
           {run.goal.slice(0, 80)}
         </h3>
         <span className={`badge ${run.status === "running" ? "running" : run.status === "passed" ? "done" : "failed"}`}>
-          {run.dryRun && run.status === "passed" ? "plan only" : run.status}
+          {run.dryRun && run.status === "passed" ? "plan only" : run.proposed !== undefined && run.status === "passed" ? "proposed" : run.status}
         </span>
         <span className="spacer" />
         <span className="cost" title={"Goal cost\nAgent calls in this goal, and its Max $ if set"}>
@@ -490,6 +490,13 @@ export const RunPanel = memo(function RunPanel({
       {/* The checkpoint and its rollback offer are shown by App from last-run.json, which stays correct after a rollback. */}
       {run.checkpoint && run.status === "running" && <p className="muted">Checkpoint: {run.checkpoint}</p>}
       {run.error && <p className="error">{run.error}</p>}
+      {run.proposed !== undefined && (
+        <p className="note">
+          {run.proposed
+            ? `The architect proposed ${run.proposed} goal${run.proposed === 1 ? "" : "s"} from the task list instead of building. Edit them under Big brief, then queue them.`
+            : "The architect found nothing new to propose: the task list has no open item the queue does not already have."}
+        </p>
+      )}
       {run.historyError && <p className="error">{run.historyError}</p>}
       {failure && (
         <aside className="failure-summary" aria-label={`Round ${failure.round} issues`}>

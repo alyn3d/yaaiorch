@@ -1820,6 +1820,216 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     assert.equal(JSON.parse(readFileSync(join(dir, ".orchestrator", "queue.json"), "utf8")).length, 4);
   });
 
+  test('goals from the task list: orch tasks and a "what\'s next?" goal propose them, --accept queues them once', () => {
+    const dir = repo();
+    // No task list: an empty report that still carries the call's cost.
+    const none = orch(dir, ["tasks"]);
+    assert.equal(none.code, 0, none.out);
+    assert.match(none.out, /no task list, roadmap or backlog found/);
+    assert.deepEqual([none.last("split_proposal").goals, none.last("split_proposal").progress], [[], []]);
+    assert.equal(none.last("split_proposal").cost, 0.05);
+
+    writeFileSync(join(dir, "TODO.md"), "# Tasks\n\n- [ ] Add login\n- [x] Set up the repo\n- [ ] Add logout\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "todo");
+
+    // Check tasks: where each item stands, and the open ones as a proposal; read-only, nothing queued.
+    const l = orch(dir, ["tasks"]);
+    assert.equal(l.code, 0, l.out);
+    assert.ok(l.calls.includes("tasks: called queueShown=true brief=false"), l.calls.join("\n"));
+    assert.ok(
+      l.calls.some((c) => /^call agent=architect mode=default /.test(c)),
+      "read-only",
+    );
+    const p = l.last("split_proposal");
+    assert.deepEqual(p.goals, ["Do: Add login", "Do: Add logout"]);
+    assert.deepEqual(p.after, [[], [1]]);
+    assert.equal(p.source, "tasks");
+    assert.equal(p.queued, false);
+    assert.equal(p.cost, 0.05);
+    assert.equal(p.file, "TODO.md");
+    assert.deepEqual(
+      p.progress.map((x) => [x.item, x.status]),
+      [
+        ["Add login", "open"],
+        ["Set up the repo", "done"],
+        ["Add logout", "open"],
+      ],
+      "a bad status is dropped",
+    );
+    assert.match(l.out, /task list TODO\.md: 1 done, 0 partial, 2 open/);
+    assert.ok(p.keys.every((k) => /^[0-9a-f]{16}$/.test(k)));
+    assert.ok(!existsSync(join(dir, ".orchestrator", "queue.json")), "nothing queued");
+
+    // The UI's path: edited goals with their keys, no brief; accepting the same items again adds nothing.
+    const accept = (goals) =>
+      spawnSync(process.execPath, [TSX, ORCH, "split", "--accept"], {
+        cwd: dir,
+        input: JSON.stringify({ tasks: true, goals }),
+        encoding: "utf8",
+        env: { ...process.env, CLAUDE_BIN: FAKE },
+      });
+    const goals = [
+      { goal: "Do: Add login, edited", after: [], key: p.keys[0] },
+      { goal: "Do: Add logout", after: [1], key: p.keys[1] },
+    ];
+    assert.equal(accept(goals).status, 0);
+    const queued = () => JSON.parse(readFileSync(join(dir, ".orchestrator", "queue.json"), "utf8"));
+    assert.deepEqual(
+      queued().map((i) => [i.id, i.goal, i.after, i.backlog, i.fromSpec]),
+      [
+        [1, "Do: Add login, edited", undefined, p.keys[0], undefined],
+        [2, "Do: Add logout", [1], p.keys[1], undefined],
+      ],
+    );
+    assert.ok(!existsSync(join(dir, ".orchestrator", "spec.md")), "no brief, so no coverage check either");
+    const again = accept(goals);
+    assert.equal(again.status, 0);
+    assert.match(again.stdout, /nothing new/);
+    assert.equal(queued().length, 2);
+
+    // A new item, then "what's next?" as a goal: off the fast path, the architect proposes instead of planning.
+    writeFileSync(join(dir, "TODO.md"), readFileSync(join(dir, "TODO.md"), "utf8") + "- [ ] Add a profile page\n");
+    git(dir, "commit", "-q", "-am", "more");
+    const head = git(dir, "rev-parse", "HEAD");
+    const w = orch(dir, ["default", "run", "what's next?"]);
+    assert.equal(w.code, 0, w.out);
+    assert.ok(w.calls.includes("architect: proposed goals queueShown=true"), w.calls.join("\n"));
+    assert.ok(!w.calls.some((c) => /^call agent=(dev|fe|be|qa) /.test(c)), "nothing built");
+    assert.deepEqual(w.last("split_proposal").goals, ["Do: Add a profile page"], "the queue's items are not proposed again");
+    assert.equal(w.last("split_proposal").cost, 0.05);
+    assert.equal(w.last("goal_end").passed, true);
+    assert.equal(w.last("goal_end").proposed, 1);
+    assert.ok(!w.ev("plan").length && !w.ev("task_start").length);
+    assert.equal(git(dir, "rev-parse", "HEAD"), head, "no commit");
+    assert.deepEqual(branches(dir, "orchestrator/*"), [], "checkpoint gone");
+    assert.ok(!existsSync(join(dir, ".orchestrator", "notes.md")), "no lesson from a goal that built nothing");
+  });
+
+  test("loop --refill: an empty queue is refilled from the task list, and a passed goal ticks its item off", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "TODO.md"), "# Tasks\n\n- [ ] Add login\n- [x] Set up the repo\n- [ ] (p2) Add logout\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "todo");
+
+    const nobudget = orch(dir, ["loop", "--until-empty", "--refill", "1"]);
+    assert.notEqual(nobudget.code, 0);
+    assert.match(nobudget.out, /--refill queues goals by itself, so it needs a budget/);
+    assert.match(orch(dir, ["loop", "--until-empty", "--refill", "11", "--max-cost-total", "5"]).out, /--refill must be a whole number/);
+
+    const r = orch(dir, ["loop", "--until-empty", "--refill", "1", "--max-cost-total", "5", "--max-rounds", "1"], { FAKE_QA: "pass" });
+    assert.equal(r.code, 0, r.out);
+    // One goal per refill; after each passed goal (a new commit) the list is checked again, until nothing is open.
+    assert.deepEqual(
+      r.ev("refill").map((e) => e.goals),
+      [["Do: Add login"], ["Do: (p2) Add logout"], []],
+    );
+    assert.ok(r.ev("refill").every((e) => e.cost === 0.05));
+    const q = JSON.parse(readFileSync(join(dir, ".orchestrator", "queue.json"), "utf8"));
+    assert.deepEqual(
+      q.map((i) => [i.goal, i.status]),
+      [
+        ["Do: Add login", "done"],
+        ["Do: (p2) Add logout", "done"],
+      ],
+    );
+    assert.equal(readFileSync(join(dir, "TODO.md"), "utf8"), "# Tasks\n\n- [x] Add login\n- [x] Set up the repo\n- [x] (p2) Add logout\n", "both ticked off");
+    const log = git(dir, "log", "--format=%s");
+    assert.match(log, /orch: tick off "Add login" in TODO\.md/);
+    assert.match(log, /orch: tick off "\(p2\) Add logout" in TODO\.md/);
+    assert.equal(git(dir, "status", "--porcelain", "--", ".", ":(exclude).orchestrator"), "", "the tick is committed");
+  });
+
+  test("orch remove takes a goal out (its item stays out of intake and refills); orch restore puts it back", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "BACKLOG.md"), "- [ ] Add login\n- [ ] Add logout\n");
+    const run = (args) => spawnSync(process.execPath, [TSX, ORCH, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, CLAUDE_BIN: FAKE } });
+    assert.equal(run(["intake", "--backlog", "BACKLOG.md"]).status, 0);
+    assert.equal(run(["add", "Build part C after logout"]).status, 0);
+    const queue = () => JSON.parse(readFileSync(join(dir, ".orchestrator", "queue.json"), "utf8"));
+    // #3 waits on #2 (as a split would set it up).
+    const q = queue();
+    q[2].after = [2];
+    writeFileSync(join(dir, ".orchestrator", "queue.json"), JSON.stringify(q));
+
+    const rm = run(["remove", "2"]);
+    assert.equal(rm.status, 0, rm.stderr);
+    assert.match(rm.stdout, /removed #2: Add logout \("orch restore 2" brings it back\)\n#3 no longer waits for it/);
+    assert.deepEqual(
+      queue().map((i) => [i.id, i.goal, i.after]),
+      [
+        [1, "Add login", undefined],
+        [3, "Build part C after logout", undefined],
+      ],
+    );
+    assert.match(run(["remove", "9"]).stderr, /no goal #9 in the queue/);
+    assert.match(run(["removed"]).stdout, /#2 .* Add logout/);
+    assert.equal(JSON.parse(run(["removed", "--json"]).stdout)[0].goal, "Add logout");
+
+    // Intake does not bring it back.
+    assert.match(run(["intake", "--backlog", "BACKLOG.md"]).stdout, /nothing new/);
+    assert.equal(queue().length, 2);
+
+    // Restored: under its old id, pending, with its backlog key; listed no more.
+    const back = run(["restore", "2"]);
+    assert.equal(back.status, 0, back.stderr);
+    assert.match(back.stdout, /restored as #2: Add logout/);
+    assert.deepEqual(queue().at(-1).id, 2);
+    assert.equal(queue().at(-1).status, "pending");
+    assert.ok(queue().at(-1).backlog);
+    assert.match(run(["removed"]).stdout, /no removed goals/);
+    assert.match(run(["restore", "2"]).stderr, /no removed goal #2/);
+
+    // A running goal cannot be removed.
+    const running = queue();
+    running[0].status = "running";
+    writeFileSync(join(dir, ".orchestrator", "queue.json"), JSON.stringify(running));
+    assert.match(run(["remove", "1"]).stderr, /goal #1 is running; stop it first/);
+  });
+
+  test("loop --refill stays in one milestone and never queues an item that needs the owner", () => {
+    const dir = repo();
+    const todo = (provider) => `## 0.1\n- [ ] Add login\n- [${provider}] Pick a payment provider?\n\n## 0.2\n- [ ] Add reports\n\n## 0.3\n- [ ] Add export\n`;
+    writeFileSync(join(dir, "TODO.md"), todo(" "));
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "todo");
+    const loop = () => orch(dir, ["loop", "--until-empty", "--refill", "3", "--max-cost-total", "5", "--max-rounds", "1"], { FAKE_QA: "pass" });
+    const queued = () => JSON.parse(readFileSync(join(dir, ".orchestrator", "queue.json"), "utf8")).map((i) => [i.goal, i.status]);
+
+    // Milestone 0.1: login is built; the provider question is asked, never queued; 0.2 waits, as 0.1 is not done.
+    const a = loop();
+    assert.equal(a.code, 0, a.out);
+    const ra = a.ev("refill");
+    assert.deepEqual(
+      ra.map((e) => [e.goals, e.milestone]),
+      [
+        [["Do: Add login"], "0.1"],
+        [[], "0.1"],
+      ],
+    );
+    assert.ok(ra.every((e) => e.questions?.[0]?.item === "Pick a payment provider?" && e.questions[0].question === "Which one should it be?"));
+    assert.deepEqual(queued(), [["Do: Add login", "done"]]);
+
+    // The owner settles it; the next loop takes 0.2, then stops at its end rather than starting 0.3.
+    writeFileSync(join(dir, "TODO.md"), readFileSync(join(dir, "TODO.md"), "utf8").replace("- [ ] Pick a payment provider?", "- [x] Pick a payment provider?"));
+    git(dir, "commit", "-q", "-am", "stripe");
+    const b = loop();
+    assert.equal(b.code, 0, b.out);
+    assert.deepEqual(
+      b.ev("refill").map((e) => [e.goals, e.milestone, e.stopped, e.next]),
+      [
+        [["Do: Add reports"], "0.2", undefined, undefined],
+        [[], "0.2", "milestone", "0.3"],
+      ],
+    );
+    assert.match(b.out, /milestone "0\.2" is done; the next one is "0\.3"/);
+    assert.deepEqual(queued(), [
+      ["Do: Add login", "done"],
+      ["Do: Add reports", "done"],
+    ]);
+    assert.match(readFileSync(join(dir, "TODO.md"), "utf8"), /- \[ \] Add export/, "0.3 untouched");
+  });
+
   test("brief goals with dependencies: a failed goal is retried a tier up, then blocks the goals that need it; others go on", () => {
     const dir = repo();
     const r = orch(dir, ["split", "--start", "--max-rounds", "1", "--no-coverage", "brief"], {

@@ -101,13 +101,20 @@ const USAGE = `YAAIORCH (Yet Another AI Orchestrator) CLI. Run from the target r
   orch continue SESSION  a terminal in this repo running "claude --resume SESSION": take over an agent's conversation
   orch stop-after        a running loop stops before its next goal (the current one finishes)
   orch learn             study the repo (read-only) and write .orchestrator/brief.md for later goals
+  orch tasks             check the repo's task list, roadmap or backlog against the code (done, partial, open; read-only)
+                        and propose the next goals from it (shown, not queued; the UI queues them)
   orch split "<brief>" [--brief-file FILE] [--start]   split a big brief into queued goals for this repo (kept in
                         .orchestrator/spec.md, which every goal's architect reads); --start runs the loop right away;
                         --propose only shows the split; --accept queues {brief, goals} JSON from stdin
+                        ({tasks: true, goals}: goals proposed from the task list, queued without a brief)
+  A goal that asks for goals ("what's next?", "make goals from the task list") gets them proposed instead of built.
   orch new DIR "<spec>" [--spec-file FILE] [--setup CMD] [--remote URL] [--start]   start a project in a new or empty folder: git,
                         SPEC.md, a .gitignore, and the spec split into queued goals (scaffold first) with suggested
                         checks in .orchestrator/config.json; --start runs the loop, else "orch loop --until-empty" there
   orch retry ID          put a failed or blocked goal back in the queue, with the goals it blocked
+  orch remove ID         take a goal out of the queue (not while it runs); goals that waited on it no longer do,
+                        and a task-list item or issue it came from is not queued again by intake or --refill
+  orch removed [--json]  the goals removed from the queue; orch restore ID puts one back (pending, at the end)
   orch intake [--github LABEL] [--backlog FILE]   queue open GitHub issues with that label (via gh) and the
                         unchecked "- [ ]" items of a backlog file, each once; anyone who can label issues
                         can direct the agents, so use a label only people you trust can set
@@ -194,6 +201,9 @@ Options: --max-rounds N (5)  --power max|heavy|balanced|economy (heavy)
                   that, goals that build on it are marked blocked ("orch retry ID" runs them again); also "retries"
          --no-coverage   when the queue runs dry after goals from a brief, do not check the brief against the code
                   and queue what is missing (at most twice per brief); also "coverage": false in config
+         --refill N   loop: when the queue runs dry, check the task list (as "orch tasks") and queue up to N of its
+                  next goals, again once another goal is done; stops after two refills whose goals all failed.
+                  Needs --max-cost-total (or a daily budget in the app); also "refill" in config
          --approve-plan   after planning, wait until you approve the plan ("orch approve", or the UI), edit it or
                   send it back with a reason; also "approvePlan": true in config
          --ask            allow agents to pause for your decisions; also "ask": true in config; --no-ask turns it off
@@ -235,7 +245,7 @@ type Phase = (typeof PHASES)[number];
 /** `visual` (verify tasks only): pages orch opens in a browser before this task runs; see orch-browser.ts. */
 type Task = { agent: string; phase: Phase; task: string; files?: string[]; heavy?: boolean; figma?: string; skills?: string[]; visual?: VisualTarget[] };
 /** `brief`: the architect's project brief, when there was none yet or the old one was wrong. */
-type Plan = { summary: string; tasks: Task[]; brief?: string };
+type Plan = { summary: string; tasks: Task[]; brief?: string; goals?: unknown };
 type Verdict = { passed: boolean; failures: string[]; notes?: string[] };
 /** The plan critic's answer. */
 type Review = { approved: boolean; issues: string[] };
@@ -633,6 +643,24 @@ const LEARN_FORMAT = `
 ## Reply format
 Reply with exactly one JSON object and nothing else:
 {"brief": "<markdown, at most 400 words: what the project is; stack and versions; layout (main folders and what lives where); conventions (naming, patterns, error handling, how tests are written); how to build, test and lint; pitfalls>"}`;
+/**
+ * The architect may answer a goal that asks for goals ("what's next?", "make goals from the task list") with goals
+ * instead of a plan: offered in round 1 only. orch shows them as a proposal and builds nothing.
+ */
+const PROPOSE_FORMAT = `
+If the goal does not ask for a change but asks you to choose or list work (what to do next, goals from the task list,
+roadmap or backlog), do not plan a build. Reply instead with exactly one JSON object and nothing else:
+{"summary": "<one line>", "goals": [{"goal": "<self-contained goal>", "after": [], "source": "<the task-list item it comes from, word for word>"}]}
+Take the goals from the repo's own task list, roadmap or backlog (TODO.md, ROADMAP.md, BACKLOG.md, docs/, issues files)
+when it has one: open items only, from its first milestone that still has some, next first, at most 10. Leave out
+items that need a decision only the project's owner can make. "after" lists the numbers (1 = the first goal)
+of the earlier goals this one needs; "source" is "" for a goal of your own.`;
+const TASKS_FORMAT = `
+
+## Reply format
+Do not create or edit any file. Reply with exactly one JSON object and nothing else:
+{"file": "<the task list you read, relative to the repo root>", "progress": [{"item": "<task-list item, word for word>", "status": "done" | "partial" | "open" | "needs-you", "note": "<one line: what the code has, or what is missing>", "question": "<needs-you only: the decision or detail you need, as one question>", "milestone": "<the milestone or version heading the item is under, word for word; \\"\\" if none>"}], "goals": [{"goal": "<self-contained goal>", "after": [], "source": "<the task-list item it comes from, word for word>", "milestone": "<its item's milestone>"}]}
+"progress" and "goals" are [] and "file" is "" when the repo has no task list, roadmap or backlog.`;
 const REVIEW_FORMAT = `
 
 ## Reply format
@@ -877,6 +905,8 @@ type Config = {
   retries?: number;
   /** loop --intake: "github:LABEL" and/or "backlog:FILE". */
   intake?: string | string[];
+  /** loop --refill N: goals queued from the task list each time the queue runs dry (needs a loop budget). */
+  refill?: number;
   /** Paths no task may change ("dir/", "file", "*.lock", "infra/**"); default [".github/workflows/"]. */
   protect?: string[];
   secretScan?: boolean;
@@ -4263,6 +4293,8 @@ type Opts = {
   retries: number;
   /** loop: where to pull goals from when the queue runs dry (orch intake). */
   intake: IntakeSource[];
+  /** loop --refill N: when the queue runs dry, check the task list (orch tasks) and queue up to N of its goals; 0: off. */
+  refill: number;
   /** Paths no task may change (default: .github/workflows/). */
   protect: string[];
   /** --group-context: the file's text (other repos of the group, API contract), for architect, implementers and QA. */
@@ -4380,7 +4412,8 @@ async function makePlan(
   previous = "",
   brief: string | null = null,
   notes = "",
-) {
+  propose = false,
+): Promise<{ plan: Plan; cost: number; proposal?: SplitGoal[] }> {
   const base =
     `Goal: ${goal}\n\nAvailable agents:\n${workers.map((a) => `- ${a.name}: ${a.description}`).join("\n")}\n\n` +
     `Available skills:\n${skills.map((s) => `- ${s.name}: ${s.description}`).join("\n") || "(none)"}\n` +
@@ -4400,7 +4433,9 @@ async function makePlan(
     (failures.length ? `\nPrevious QA failures to fix:\n- ${failures.join("\n- ")}\n` : "") +
     (note ? `\n${note}\n` : "") +
     "\nProduce the plan." +
-    PLAN_FORMAT;
+    PLAN_FORMAT +
+    // Round 1 may get goals back instead of a plan; a goal that reads like a request for goals also gets the queue.
+    (propose ? `\n${PROPOSE_FORMAT}${asksForGoals(goal) ? queueForPrompt() : ""}` : "");
   let prompt = base;
   let cost = 0;
   for (let attempt = 1; ; attempt++) {
@@ -4408,6 +4443,9 @@ async function makePlan(
     cost += r.cost;
     try {
       const plan = extractJson<Plan>(r.text);
+      // Goals instead of tasks; none at all means the task list has nothing new (still an answer, not a bad plan).
+      if (propose && Array.isArray(plan.goals) && !(Array.isArray(plan.tasks) && plan.tasks.length))
+        return { plan: { summary: String(plan.summary ?? ""), tasks: [] }, cost, proposal: asGoals(plan.goals, MAX_PROPOSED) };
       validate(plan, workers);
       return { plan, cost };
     } catch (e) {
@@ -4830,22 +4868,37 @@ function specForPrompt(): string {
   );
 }
 
-/** A goal from a split: `after` holds 1-based positions of earlier goals it needs; null: not said (all earlier ones). */
-type SplitGoal = { goal: string; after: number[] | null };
+/**
+ * A goal from a split: `after` holds 1-based positions of earlier goals it needs; null: not said (all earlier ones).
+ * `key`: the task-list item it came from (`taskKey`), for goals proposed from the repo's own task list.
+ */
+type SplitGoal = { goal: string; after: number[] | null; key?: string; milestone?: string };
 
-/** Goals from a splitter reply or a UI: strings or {goal, after}, at most MAX_GOALS, each at most 3000 characters. */
-function asGoals(v: unknown): SplitGoal[] {
+/** The key of a task-list item: the same item, however it is spaced or capitalised, is never queued twice. */
+const taskKey = (text: string): string => createHash("sha256").update(text.trim().toLowerCase().replace(/\s+/g, " ")).digest("hex").slice(0, 16);
+
+/**
+ * Goals from a splitter reply or a UI: strings or {goal, after, source | key}, at most `max`, each at most 3000
+ * characters. `source` (the architect's quote of a task-list item) becomes `key`; a UI sends the key back as is.
+ */
+function asGoals(v: unknown, max = MAX_GOALS): SplitGoal[] {
   if (!Array.isArray(v)) return [];
   const out: SplitGoal[] = [];
   for (const g of v) {
-    const text =
-      typeof g === "string" ? g : g && typeof g === "object" && typeof (g as { goal?: unknown }).goal === "string" ? (g as { goal: string }).goal : "";
+    const o = g && typeof g === "object" ? (g as { goal?: unknown; after?: unknown; source?: unknown; key?: unknown; milestone?: unknown }) : {};
+    const text = typeof g === "string" ? g : typeof o.goal === "string" ? o.goal : "";
     if (!text.trim()) continue;
-    const raw = typeof g === "object" && g ? (g as { after?: unknown }).after : undefined;
-    const after = Array.isArray(raw) ? raw.filter((n): n is number => Number.isInteger(n)) : null;
-    out.push({ goal: text.trim().slice(0, 3000), after });
+    const after = Array.isArray(o.after) ? o.after.filter((n): n is number => Number.isInteger(n)) : null;
+    const key =
+      typeof o.key === "string" && /^[0-9a-f]{16}$/.test(o.key) ? o.key : typeof o.source === "string" && o.source.trim() ? taskKey(o.source) : undefined;
+    out.push({
+      goal: text.trim().slice(0, 3000),
+      after,
+      ...(key ? { key } : {}),
+      ...(typeof o.milestone === "string" ? { milestone: o.milestone.trim().slice(0, 120) } : {}),
+    });
   }
-  return out.slice(0, MAX_GOALS);
+  return out.slice(0, max);
 }
 
 /** The earlier positions (1-based) goal `i` (0-based) needs: what was said, kept to earlier goals; else all earlier ones. */
@@ -4949,6 +5002,306 @@ function acceptSplit(brief: string, goals: SplitGoal[]): number[] {
   return ids;
 }
 
+// ---------- goals from the repo's own task list: orch tasks, and a goal that asks "what's next?" ----------
+/** Goals proposed from a task list at a time: the next few, not the whole roadmap. */
+const MAX_PROPOSED = 10;
+
+/**
+ * A goal that asks for goals rather than a change. It only keeps such a goal off the fast path (whose single agent
+ * would build something); the architect decides whether to answer with goals or a plan.
+ */
+function asksForGoals(goal: string): boolean {
+  const g = goal.trim().toLowerCase();
+  return (
+    /^(so,?\s*)?what('?s| is| are| should (i|we) (do|work on|build|tackle))( the)? next\b/.test(g) ||
+    /^(what|which) (should|do) (i|we) (do|work on|build|tackle)\b/.test(g) ||
+    /\b(make|create|propose|suggest|pick|plan|queue|list)\b.{0,40}\b(goals?|tasks?|next steps?)\b.{0,40}\b(from|in|out of|based on)\b.{0,30}\b(task ?list|todo|to-do|roadmap|backlog|tasks?)\b/.test(
+      g,
+    )
+  );
+}
+
+/** The queue as the architect sees it before proposing: what is already queued, running or done is not proposed again. */
+function queueForPrompt(): string {
+  const q = readQueue();
+  if (!q.length) return "\nThe queue is empty.\n";
+  const line = (i: Item) => `- [${i.status}] ${i.goal.split("\n")[0].slice(0, 160)}`;
+  return `\nAlready in the queue (do not propose these again):\n${q.slice(-40).map(line).join("\n")}\n`;
+}
+
+/** Proposed goals minus the task-list items the queue already has (any status) or a human removed, with `after` renumbered. */
+function freshGoals(goals: SplitGoal[], q: Item[] = readQueue(), dismissed: string[] = dismissedKeys().backlog): SplitGoal[] {
+  const seen = new Set([...q.map((i) => i.backlog), ...dismissed].filter(Boolean));
+  const keep = goals.map((g) => !(g.key && seen.has(g.key)));
+  /** pos[i]: goal i's 1-based position once the dropped ones are gone. */
+  const pos = keep.reduce<number[]>((acc, k) => (acc.push((acc.at(-1) ?? 0) + (k ? 1 : 0)), acc), []);
+  return goals
+    .map((g, i) => ({ g, i }))
+    .filter(({ i }) => keep[i])
+    .map(({ g, i }) => ({
+      ...g,
+      after:
+        g.after === null
+          ? null
+          : needs(g, i)
+              .filter((p) => keep[p - 1])
+              .map((p) => pos[p - 1]),
+    }));
+}
+
+/**
+ * Show goals picked from the task list for the human to edit and queue (`split_proposal` with `source: "tasks"`);
+ * `orch tasks` adds where each item stands and which file it read.
+ */
+function proposeGoals(goals: SplitGoal[], cost: number, report?: { progress: TaskProgress[]; file?: string }) {
+  emit("split_proposal", {
+    goals: goals.map((g) => g.goal),
+    after: goals.map(needs),
+    queued: false,
+    cost: round4(cost),
+    source: "tasks",
+    keys: goals.map((g) => g.key ?? null),
+    ...(report ? { progress: report.progress, ...(report.file ? { file: report.file } : {}) } : {}),
+  });
+  console.log(
+    goals.length
+      ? `\nproposed ${goals.length} goal(s) from the task list (nothing queued yet):\n${goals.map((g, i) => `  ${i + 1}. ${g.goal.split("\n")[0]}`).join("\n")}`
+      : "\nnothing new to propose: the task list has no open item the queue does not already have",
+  );
+}
+
+/**
+ * Queue goals picked from the task list: plain goals (no brief, no coverage check), each with the queue ids of the
+ * earlier goals it needs and its task-list key; items the queue already has are skipped. Returns the new ids.
+ */
+function acceptTasks(goals: SplitGoal[]): number[] {
+  if (!goals.length) throw new Error("no goals to queue");
+  const ids = updateQueue((q) => {
+    const fresh = freshGoals(goals, q);
+    const made: number[] = [];
+    fresh.forEach((g, i) => {
+      const n = Math.max(0, ...q.map((x) => x.id)) + 1;
+      const after = needs(g, i).map((pos) => made[pos - 1]);
+      q.push({ id: n, goal: g.goal, status: "pending", ...(after.length ? { after } : {}), ...(g.key ? { backlog: g.key } : {}) });
+      made.push(n);
+    });
+    return made;
+  });
+  console.log(
+    ids.length ? `queued ${ids.length} goal(s) from the task list: ${ids.map((n) => `#${n}`).join(", ")}` : "nothing new: every goal is already in the queue",
+  );
+  return ids;
+}
+
+/**
+ * A task-list item as the task check found it. "needs-you": too vague to build, or a decision only the owner can make
+ * (`question` asks it); never made into a goal. `milestone`: the heading it is under ("" or absent: none).
+ */
+type TaskProgress = { item: string; status: "done" | "partial" | "open" | "needs-you"; note?: string; question?: string; milestone?: string };
+
+const TASK_STATUSES = ["done", "partial", "open", "needs-you"];
+const trimmed = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+
+/** Where the task list's items stand, from the architect's reply: at most 100, statuses checked, texts capped. */
+function asProgress(v: unknown): TaskProgress[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((p): p is Record<string, unknown> & { item: string; status: string } => !!p && typeof p.item === "string" && !!p.item.trim())
+    .filter((p) => TASK_STATUSES.includes(p.status))
+    .slice(0, 100)
+    .map((p) => {
+      const note = trimmed(p.note, 300);
+      const question = p.status === "needs-you" ? trimmed(p.question, 300) : undefined;
+      const milestone = trimmed(p.milestone, 120);
+      return {
+        item: p.item.trim().slice(0, 300),
+        status: p.status as TaskProgress["status"],
+        ...(note ? { note } : {}),
+        ...(question ? { question } : {}),
+        ...(milestone ? { milestone } : {}),
+      };
+    });
+}
+
+/**
+ * The milestone the task list is working on: that of its first item not done (in the list's order); "" when the list
+ * has no milestones. Undefined when every item is done.
+ */
+function currentMilestone(progress: TaskProgress[]): string | undefined {
+  const open = progress.find((p) => p.status !== "done");
+  return open ? (open.milestone ?? "") : undefined;
+}
+
+/** A proposed goal's milestone: what the architect said, else that of the item it quotes. */
+function milestoneOf(g: SplitGoal, progress: TaskProgress[]): string {
+  if (g.milestone !== undefined) return g.milestone;
+  return progress.find((p) => g.key && taskKey(p.item) === g.key)?.milestone ?? "";
+}
+
+/**
+ * One read-only architect call that finds the repo's task list (TODO, roadmap, backlog), checks each item against the
+ * code and proposes the next goals from what is still open, minus what the queue already has. `cap`: at most this much.
+ */
+async function taskCheck(o: Opts, cap = o.maxCost): Promise<{ progress: TaskProgress[]; file: string; goals: SplitGoal[]; cost: number }> {
+  const cfg = readJsonFile<Config>(CONFIG_FILE, {});
+  const roster = configuredRoster(cfg);
+  const architect = roster.find((a) => a.name === "architect")!;
+  writeBuiltins(roster);
+  writeAgentSettings(cfg, loadChecks(cfg), o.plugins);
+  const ctx: RunCtx = {
+    budget: { spent: 0, cap, reserved: 0, launching: 0 },
+    timeoutMs: o.agentTimeoutMs,
+    usageCap: o.usageCap,
+    onLimit: o.onLimit,
+  };
+  const brief = o.brief ? readBrief() : "";
+  const prompt =
+    `Check this repository's task list. Find it first: TODO.md, ROADMAP.md, BACKLOG.md, a tasks or milestones file, or ` +
+    `such a section of the README or docs/ (the one the project keeps current, if there are several). Then, for each of ` +
+    `its items, look at the code and say whether it is done, partial or open, ticked boxes included (a ticked item the ` +
+    `code does not have is partial). Finally propose the next goals from the open and partial items, next first, at most ` +
+    `${MAX_PROPOSED}: each one feature or fix small enough for one plan, self-contained (its agents see only that goal, ` +
+    `the project brief and the code), saying what to build, where and how it is tested; for a partial item, only what ` +
+    `is missing. "after" lists the numbers (1 = the first goal) of the earlier goals one needs; "source" quotes the item ` +
+    `it comes from.\n` +
+    `An item that is too vague to build, or that needs a decision only the project's owner can make (a provider, a price, ` +
+    `a product or design choice, an account or credentials), is "needs-you": ask the one question that settles it, and ` +
+    `never make a goal of it or guess the answer. When the list is grouped under milestone or version headings, give each ` +
+    `item its heading and propose goals only from the first milestone that still has open or partial items.\n` +
+    (brief ? `\nProject brief (notes on this repo from an earlier run):\n${brief}\n` : "") +
+    queueForPrompt() +
+    TASKS_FORMAT;
+  try {
+    const r = await run(architect, modelFor(o.power, o.models, "architect", "architect"), prompt, ctx, true);
+    const reply = extractJson<{ file?: unknown; progress?: unknown; goals?: unknown }>(r.text);
+    const progress = asProgress(reply.progress);
+    const file = typeof reply.file === "string" ? reply.file.trim().slice(0, 200) : "";
+    if (!file && !progress.length) console.log("no task list, roadmap or backlog found in this repo");
+    else {
+      const count = (s: string) => progress.filter((p) => p.status === s).length;
+      console.log(`task list ${file || "(found)"}: ${count("done")} done, ${count("partial")} partial, ${count("open")} open`);
+      for (const p of progress) console.log(`  [${p.status}] ${p.item}${p.note ? ` (${p.note})` : ""}`);
+    }
+    return { progress, file, goals: freshGoals(asGoals(reply.goals, MAX_PROPOSED)), cost: ctx.budget.spent };
+  } catch (e) {
+    // What a failed call spent still counts (the loop's budget, the UI's daily spend).
+    (e as { spent?: number }).spent = ctx.budget.spent;
+    throw e;
+  }
+}
+
+/**
+ * `orch tasks`: the task check, shown for a human. Emits one `split_proposal` with `source: "tasks"`, `progress` and
+ * `file` (also with no goals: it carries the cost and the report); queues nothing.
+ */
+async function checkTasks(o: Opts) {
+  const { progress, file, goals, cost } = await taskCheck(o);
+  proposeGoals(goals, cost, { progress, file });
+  console.log(`cost: ${usd(cost)}`);
+}
+
+/**
+ * loop --refill: the queue ran dry, so check the task list and queue its next `o.refill` goals without asking, from
+ * the milestone this loop works on (`gate.milestone`, set by the first refill) only. Once that milestone has nothing
+ * open left, refilling stops there (`stopped: "milestone"`) so a human decides when the next one starts. Items that
+ * need the owner (`needs-you`) are never queued; their questions go out with the event. Emits `refill`. A failed check
+ * queues nothing (the loop goes on).
+ */
+async function refillQueue(o: Opts, left: number | undefined, gate: { milestone?: string }): Promise<{ ids: number[]; cost: number; stopped?: boolean }> {
+  console.log(`\nthe queue is empty: checking the task list for up to ${o.refill} more goal(s) (--refill)`);
+  let found: SplitGoal[];
+  let progress: TaskProgress[];
+  let cost: number;
+  try {
+    const r = await taskCheck(o, left === undefined ? o.maxCost : Math.min(o.maxCost ?? Infinity, left));
+    ({ progress, cost } = r);
+    found = r.goals;
+  } catch (e) {
+    if (isFatal(e)) throw e;
+    cost = (e as { spent?: number }).spent ?? 0;
+    console.warn(`task check failed (${msg(e)}); nothing refilled`);
+    emit("refill", { ids: [], goals: [], cost: round4(cost) });
+    return { ids: [], cost };
+  }
+  const current = currentMilestone(progress);
+  gate.milestone ??= current ?? "";
+  const mine = gate.milestone;
+  // The loop's milestone has nothing open left: stop before the next one (with none, that never happens).
+  if (mine && !progress.some((p) => p.status !== "done" && (p.milestone ?? "") === mine)) {
+    console.log(`refill: milestone "${mine}" is done${current ? `; the next one is "${current}"` : ""}. Not refilling past it: start the loop again to go on.`);
+    emit("refill", { ids: [], goals: [], cost: round4(cost), stopped: "milestone", milestone: mine, ...(current ? { next: current } : {}) });
+    return { ids: [], cost, stopped: true };
+  }
+  const ids = acceptIfAny(found.filter((g) => milestoneOf(g, progress) === mine).slice(0, o.refill));
+  const questions = progress
+    .filter((p) => p.status === "needs-you" && (p.milestone ?? "") === mine)
+    .map((p) => ({ item: p.item, question: p.question ?? "What should this be?" }));
+  if (!ids.length) console.log(`refill: nothing new to build${mine ? ` in milestone "${mine}"` : ""}`);
+  for (const q of questions) console.log(`  needs you: ${q.item}: ${q.question}`);
+  const q = readQueue();
+  emit("refill", {
+    ids,
+    goals: ids.map((id) => q.find((i) => i.id === id)?.goal ?? ""),
+    cost: round4(cost),
+    ...(mine ? { milestone: mine } : {}),
+    ...(questions.length ? { questions } : {}),
+  });
+  return { ids, cost };
+}
+
+const acceptIfAny = (goals: SplitGoal[]): number[] => (goals.length ? acceptTasks(goals) : []);
+
+/** --refill gives up: every goal of the last two refills failed (or was blocked by one that did). */
+function refillsFailing(batches: number[][], q: Item[] = readQueue()): boolean {
+  if (batches.length < 2) return false;
+  const status = new Map(q.map((i) => [i.id, i.status]));
+  return batches.slice(-2).every((b) => b.every((id) => status.get(id) === "failed" || status.get(id) === "blocked"));
+}
+
+/** Markdown files the repo tracks, where a task list may live: the usual names first, then the rest (at most 300). */
+function taskFiles(): string[] {
+  let files: string[];
+  try {
+    files = git("ls-files", "-z", "--", "*.md", "*.markdown")
+      .split("\0")
+      .filter((f) => f && !f.startsWith(".orchestrator/"));
+  } catch {
+    return [];
+  }
+  const rank = (f: string) => (/(^|\/)(todo|roadmap|backlog|tasks)\.(md|markdown)$/i.test(f) ? 0 : f.includes("/") ? 2 : 1);
+  return files.sort((a, b) => rank(a) - rank(b)).slice(0, 300);
+}
+
+/**
+ * The goal from a task-list item passed: tick its "- [ ]" line ("- [x]") in the file it is in. The line is found by its
+ * key (`taskKey` of an item `orch tasks` proposed, or the plain hash `orch intake` gives a one-line backlog item).
+ * Returns the file and the item, or null when no open line has that key.
+ */
+function tickTask(key: string): { file: string; item: string } | null {
+  const plain = (t: string) => createHash("sha256").update(t).digest("hex").slice(0, 16);
+  for (const file of taskFiles()) {
+    let text: string;
+    try {
+      if (statSync(file).size > 1_000_000) continue;
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^(\s*[-*]\s+)\[ \](\s+)(.*?)(\r?)$/.exec(lines[i]);
+      if (!m) continue;
+      const item = m[3].trim();
+      const bare = item.replace(/^\((p[1-9])\)\s*/i, "");
+      if (![taskKey(item), taskKey(bare), plain(item)].includes(key)) continue;
+      lines[i] = `${m[1]}[x]${m[2]}${m[3]}${m[4]}`;
+      writeFileSync(file, lines.join("\n"));
+      return { file, item };
+    }
+  }
+  return null;
+}
+
 /** A brief from --brief-file (deleted afterwards with --brief-file-temp, as the UI's backends pass it) or the words. */
 function briefFrom(values: Record<string, string | boolean | string[] | undefined>, words: string[]): string {
   const file = values["brief-file"] ?? values["spec-file"];
@@ -4966,10 +5319,12 @@ function briefFrom(values: Record<string, string | boolean | string[] | undefine
 async function split(values: Record<string, string | boolean | string[] | undefined>, words: string[]) {
   const o = { ...parseOpts(values), park: true };
   if (values.accept) {
-    const input = JSON.parse(readFileSync(0, "utf8")) as { brief?: unknown; goals?: unknown };
+    // `tasks`: goals proposed from the task list (orch tasks, a "what's next?" goal), queued without a brief.
+    const input = JSON.parse(readFileSync(0, "utf8")) as { brief?: unknown; goals?: unknown; tasks?: unknown };
     const goals = asGoals(input.goals);
     acquireRunLock("split");
-    acceptSplit(typeof input.brief === "string" ? input.brief : "", goals);
+    if (input.tasks === true) acceptTasks(goals);
+    else acceptSplit(typeof input.brief === "string" ? input.brief : "", goals);
   } else {
     const brief = briefFrom(values, words);
     if (!brief.trim()) throw new Error('usage: orch split "<brief>"  (or --brief-file FILE)');
@@ -5209,16 +5564,19 @@ const writeLastRun = (lr: LastRun) => writeFileAtomic(LAST_RUN, JSON.stringify(l
 let lastGoalCost = 0;
 /** QA's notes for the goal being run, written to notes.md when it ends. */
 let goalNotes: string[] = [];
-async function runGoal(goal: string, o: Opts, id?: number, brief?: string, resumeFrom?: string, issue?: number): Promise<boolean> {
+/** Set when the goal asked for goals and the architect proposed this many instead of a plan (nothing was built). */
+let goalProposed: number | undefined;
+/** `task`: the key of the task-list item the goal came from (queue item `backlog`): ticked off when it passes. */
+async function runGoal(goal: string, o: Opts, id?: number, brief?: string, resumeFrom?: string, issue?: number, task?: string): Promise<boolean> {
   const previousHistory = beginHistory();
   try {
-    return await runRecordedGoal(goal, o, id, brief, resumeFrom, issue);
+    return await runRecordedGoal(goal, o, id, brief, resumeFrom, issue, task);
   } finally {
     historyWriter = previousHistory;
   }
 }
 
-async function runRecordedGoal(goal: string, o: Opts, id?: number, brief?: string, resumeFrom?: string, issue?: number): Promise<boolean> {
+async function runRecordedGoal(goal: string, o: Opts, id?: number, brief?: string, resumeFrom?: string, issue?: number, task?: string): Promise<boolean> {
   emit("goal_start", {
     goal,
     maxRounds: o.maxRounds,
@@ -5243,6 +5601,7 @@ async function runRecordedGoal(goal: string, o: Opts, id?: number, brief?: strin
   };
   const lr: LastRun = { goal, status: "running", cost: 0, state: [], ...(issue ? { issue } : {}) };
   goalNotes = [];
+  goalProposed = undefined;
   let cp = "";
   let gb: GoalBranch | undefined;
   lastParked = undefined;
@@ -5264,9 +5623,17 @@ async function runRecordedGoal(goal: string, o: Opts, id?: number, brief?: strin
     // An attempt cut short by the usage limit left its work on a branch: carry on from it instead of redoing it.
     const resumed = cp && resumeFrom ? applyParked(resumeFrom) : null;
     passed = await runGoalInner(goal, o, cp, ctx, lr, resumed);
+    // Built from a task-list item: tick it off in the same history (the goal's branch, so its pull request too).
+    if (passed && task && cp && goalProposed === undefined) {
+      const t = tickTask(task);
+      if (t) {
+        console.log(`ticked off in ${t.file}: ${t.item}`);
+        tryCommit(`orch: tick off "${short(t.item)}" in ${t.file}`);
+      }
+    }
     ctx.ask = false;
     ctx.commandTimeoutMs = undefined;
-    if (o.notes && !o.dryRun) {
+    if (o.notes && !o.dryRun && goalProposed === undefined) {
       const rounds = lr.state as { failures: string[] }[];
       appendNotes(goal, passed, rounds.length, goalNotes, rounds[0]?.failures ?? [], rounds.at(-1)?.failures ?? []);
       await tidyNotes(
@@ -5275,7 +5642,12 @@ async function runRecordedGoal(goal: string, o: Opts, id?: number, brief?: strin
         ctx,
       );
     }
-    emit("goal_end", { passed, cost: round4(ctx.budget.spent), ...(ctx.budget.tokens ? { tokens: ctx.budget.tokens } : {}) });
+    emit("goal_end", {
+      passed,
+      cost: round4(ctx.budget.spent),
+      ...(ctx.budget.tokens ? { tokens: ctx.budget.tokens } : {}),
+      ...(goalProposed !== undefined ? { proposed: goalProposed } : {}),
+    });
     return passed;
   } catch (e) {
     if (e instanceof UsageLimit) {
@@ -5432,7 +5804,8 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
     const roundBase = cp ? git("rev-parse", "HEAD") : "";
     const dirtyAtStart = cp ? !!dirtyFiles() : false;
     // Fast path: the first round skips the architect; one generalist agent does the whole goal.
-    const direct = o.fast && round === 1 && byName.has("dev");
+    // A goal that asks for goals ("what's next?") goes to the architect, who may answer with goals; the dev agent would build.
+    const direct = o.fast && round === 1 && byName.has("dev") && !asksForGoals(goal);
     console.log(`\n=== round ${round}/${o.maxRounds} (${power}${direct ? ", direct attempt" : ""}) ===`);
     emit("round_start", {
       round,
@@ -5452,7 +5825,21 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
     else {
       emit("architect_start", { round });
       const architectModel = modelFor(power, models, "architect", "architect");
-      ({ plan, cost: planCost } = await makePlan(architect, workers, skills, goal, failures, note, architectModel, ctx, previous, brief, notes));
+      // Round 1 of a goal of its own (not a CI fix or a group member's) may be answered with goals instead of a plan.
+      const mayPropose = round === 1 && !title && !o.groupContext && !resumed?.length;
+      let proposal: SplitGoal[] | undefined;
+      ({
+        plan,
+        cost: planCost,
+        proposal,
+      } = await makePlan(architect, workers, skills, goal, failures, note, architectModel, ctx, previous, brief, notes, mayPropose));
+      if (proposal) {
+        // Sent even when empty: it carries the call's cost (a UI shows no empty proposal).
+        const fresh = freshGoals(proposal);
+        proposeGoals(fresh, planCost);
+        goalProposed = fresh.length;
+        return true;
+      }
       if (o.brief && plan.brief) writeBrief(plan.brief);
       else if (fresh?.stale) writeBrief(readBrief(), true); // checked and still right: re-stamp it at this commit
       if (o.critic && critic) {
@@ -6114,10 +6501,13 @@ function intake(sources: IntakeSource[]): number[] {
             priority: i.priority,
           }))
         : backlogItems(src.file).map((b) => ({ goal: b.text.slice(0, 4000), issue: undefined, backlog: b.key, priority: b.priority }));
+    const dismissed = dismissedKeys();
     const ids = updateQueue((q) => {
       const made: number[] = [];
       for (const f of found) {
         if (q.some((i) => (f.issue && i.issue === f.issue) || (f.backlog && i.backlog === f.backlog))) continue;
+        // Removed from the queue by a human: never back by itself.
+        if ((f.issue && dismissed.issues.includes(f.issue)) || (f.backlog && dismissed.backlog.includes(f.backlog))) continue;
         const id = Math.max(0, ...q.map((i) => i.id)) + 1;
         q.push({
           id,
@@ -6198,6 +6588,82 @@ function retryGoal(id: number) {
   console.log(`back in the queue: ${back.map((n) => `#${n}`).join(", ")}`);
 }
 
+/**
+ * Goals a human removed from the queue (`orch remove`), newest last, at most 200: listed in the UI to restore, and
+ * their task-list items and issues are never queued again by intake or refills until restored. `id`: its queue id then.
+ */
+const DISMISSED = join(DIR, "dismissed.json");
+type DismissedItem = { id: number; goal: string; backlog?: string; issue?: number; at: number };
+const readDismissed = (): DismissedItem[] => {
+  const d = readJsonFile<{ items?: unknown }>(DISMISSED, {});
+  return Array.isArray(d.items) ? d.items.filter((i): i is DismissedItem => !!i && Number.isInteger(i.id) && typeof i.goal === "string") : [];
+};
+const writeDismissed = (items: DismissedItem[]) => {
+  mkdirSync(DIR, { recursive: true });
+  writeFileAtomic(DISMISSED, JSON.stringify({ items: items.slice(-200) }, null, 2));
+};
+/** What intake and refills leave out: the removed goals' task-list keys and issue numbers. */
+const dismissedKeys = (): { backlog: string[]; issues: number[] } => {
+  const d = readDismissed();
+  return { backlog: d.map((i) => i.backlog).filter((k): k is string => !!k), issues: d.map((i) => i.issue).filter((n): n is number => !!n) };
+};
+
+/**
+ * `orch remove ID`: take a goal out of the queue (not while it runs). Goals that waited on it no longer do. It is kept
+ * in dismissed.json (`orch restore` brings it back), so a task-list item or issue it came from is not queued again.
+ */
+function removeGoal(id: number) {
+  const gone = updateQueue((q) => {
+    const index = q.findIndex((i) => i.id === id);
+    if (index < 0) throw new Error(`no goal #${id} in the queue`);
+    const item = q[index];
+    if (item.status === "running") throw new Error(`goal #${id} is running; stop it first`);
+    q.splice(index, 1);
+    const freed: number[] = [];
+    for (const i of q)
+      if (i.after?.includes(id)) {
+        i.after = i.after.filter((d) => d !== id);
+        if (!i.after.length) delete i.after;
+        freed.push(i.id);
+      }
+    return { item, freed };
+  });
+  const { item } = gone;
+  writeDismissed([
+    ...readDismissed().filter((d) => d.id !== id),
+    { id, goal: item.goal, ...(item.backlog ? { backlog: item.backlog } : {}), ...(item.issue ? { issue: item.issue } : {}), at: Date.now() },
+  ]);
+  console.log(
+    `removed #${id}: ${short(item.goal)} ("orch restore ${id}" brings it back)` +
+      (gone.freed.length ? `\n${gone.freed.map((n) => `#${n}`).join(", ")} no longer wait${gone.freed.length === 1 ? "s" : ""} for it` : ""),
+  );
+}
+
+/**
+ * `orch restore ID`: a removed goal back at the end of the queue, pending, under its old id if that is free (else a
+ * new one); intake and refills see its item again.
+ */
+function restoreGoal(id: number) {
+  const all = readDismissed();
+  const d = all.find((i) => i.id === id);
+  if (!d) throw new Error(`no removed goal #${id} (see "orch removed")`);
+  const n = updateQueue((q) => {
+    const at = q.some((i) => i.id === id) ? Math.max(0, ...q.map((i) => i.id)) + 1 : id;
+    q.push({ id: at, goal: d.goal, status: "pending", ...(d.backlog ? { backlog: d.backlog } : {}), ...(d.issue ? { issue: d.issue } : {}) });
+    return at;
+  });
+  writeDismissed(all.filter((i) => i.id !== id));
+  console.log(`restored as #${n}: ${short(d.goal)}`);
+}
+
+/** `orch removed [--json]`: the goals removed from the queue, newest first. */
+function listRemoved(json: boolean) {
+  const items = readDismissed().reverse();
+  if (json) return console.log(JSON.stringify(items));
+  if (!items.length) return console.log("no removed goals");
+  for (const i of items) console.log(`#${i.id}  ${new Date(i.at).toLocaleString()}  ${short(i.goal)}`);
+}
+
 function moveGoal(id: number, direction: "up" | "down") {
   const moved = updateQueue((q) => {
     const index = q.findIndex((i) => i.id === id);
@@ -6221,6 +6687,11 @@ function moveGoal(id: number, direction: "up" | "down") {
 async function loop(o: Opts, pollSec: number, untilEmpty: boolean) {
   ISSUE_COMMENTS = o.issueComments;
   if (o.dryRun) throw new Error("--dry-run cannot be used with loop: the goal would stay pending and be planned again forever");
+  // Refilling queues goals nobody looked at: only with a budget for the whole loop.
+  if (o.refill && o.maxCostTotal === undefined)
+    throw new Error(
+      "--refill queues goals by itself, so it needs a budget for the loop: add --max-cost-total (in the app: a daily budget or the queue's Budget $)",
+    );
   // The run lock guarantees one orchestrator per repo, so anything still "running" was interrupted (crash or Stop).
   const stale = updateQueue((q) => {
     const s = q.filter((i) => i.status === "running");
@@ -6243,6 +6714,15 @@ async function loop(o: Opts, pollSec: number, untilEmpty: boolean) {
   });
   /** --max-cost-total: what the goals of this loop run have spent so far. */
   let spentTotal = 0;
+  /**
+   * --refill: how many goals were done when the task list was last checked (it is checked again only once more are:
+   * new work, also with --branch, where the base never moves), and each refill's ids.
+   */
+  let refilledAt: number | null = null;
+  const refills: number[][] = [];
+  let refilling = o.refill > 0;
+  /** --refill: the milestone this loop works on (the first refill finds it); it stops refilling once that is done. */
+  const gate: { milestone?: string } = {};
   while (!stop) {
     if (stopNow()) break;
     if (o.maxCostTotal !== undefined && o.maxCostTotal - spentTotal < 0.01) {
@@ -6278,6 +6758,22 @@ async function loop(o: Opts, pollSec: number, untilEmpty: boolean) {
         spentTotal += c.cost;
         if (c.queued) continue;
       }
+      if (refilling && refillsFailing(refills)) {
+        refilling = false;
+        console.log("refill: every goal of the last two refills failed; not refilling again in this loop");
+        emit("refill", { ids: [], goals: [], stopped: "failing" });
+      }
+      const done = readQueue().filter((i) => i.status === "done").length;
+      if (refilling && done !== refilledAt) {
+        refilledAt = done;
+        const r = await refillQueue(o, o.maxCostTotal! - spentTotal, gate);
+        spentTotal += r.cost;
+        if (r.stopped) refilling = false;
+        if (r.ids.length) {
+          refills.push(r.ids);
+          continue;
+        }
+      }
       if (untilEmpty) break;
       await sleep(pollSec * 1000);
       continue;
@@ -6302,7 +6798,7 @@ async function loop(o: Opts, pollSec: number, untilEmpty: boolean) {
       };
       lastGoalCost = 0;
       try {
-        outcome = (await runGoal(item.goal, goalOpts, item.id, item.brief, item.resumeFrom, item.issue)) ? "done" : "failed";
+        outcome = (await runGoal(item.goal, goalOpts, item.id, item.brief, item.resumeFrom, item.issue, item.backlog)) ? "done" : "failed";
       } finally {
         spentTotal += lastGoalCost;
       }
@@ -6449,6 +6945,10 @@ function parseOpts(values: Record<string, string | boolean | string[] | undefine
   const commandTimeoutMs = commands ? Math.round(commandMinutes * 60_000) : 0;
   const coverage = !values["no-coverage"] && cfg.coverage !== false;
   const intake = parseIntake(values.intake ?? cfg.intake);
+  const refillRaw = values.refill ?? cfg.refill ?? 0;
+  const refill = Number(refillRaw);
+  if (!(Number.isInteger(refill) && refill >= 0 && refill <= MAX_PROPOSED))
+    throw new Error(`--refill must be a whole number of goals from 0 to ${MAX_PROPOSED}, got "${refillRaw}"`);
   const protect =
     values.protect !== undefined
       ? String(values.protect)
@@ -6502,6 +7002,7 @@ function parseOpts(values: Record<string, string | boolean | string[] | undefine
     coverage,
     retries,
     intake,
+    refill,
     protect,
     secretScan,
     maxFileMb,
@@ -6747,6 +7248,7 @@ async function main() {
       "no-coverage": { type: "boolean", default: false },
       retries: { type: "string" },
       intake: { type: "string" },
+      refill: { type: "string" },
       protect: { type: "string" },
       "no-secret-scan": { type: "boolean", default: false },
       "max-file-size": { type: "string" },
@@ -6888,6 +7390,11 @@ async function main() {
       acquireRunLock("learn");
       return learn(o);
     }
+    case "tasks": {
+      const o = parseOpts(values);
+      acquireRunLock("tasks");
+      return checkTasks(o);
+    }
     case "approve":
       if (typeof values.group === "string")
         return approveGroup(values.group, values.reject, values["plan-stdin"] ? readFileSync(0, "utf8") : undefined, writeFileAtomic);
@@ -6925,6 +7432,18 @@ async function main() {
       const id = Number(rest[0]);
       if (!Number.isInteger(id)) throw new Error("usage: orch retry ID");
       return retryGoal(id);
+    }
+    case "restore": {
+      const id = Number(rest[0]);
+      if (!Number.isInteger(id)) throw new Error("usage: orch restore ID");
+      return restoreGoal(id);
+    }
+    case "removed":
+      return listRemoved(!!values.json);
+    case "remove": {
+      const id = Number(rest[0]);
+      if (!Number.isInteger(id)) throw new Error("usage: orch remove ID");
+      return removeGoal(id);
     }
     case "move": {
       const id = Number(rest[0]);
@@ -7068,6 +7587,14 @@ async function main() {
 
 // Unit tests import this file for its helpers (see test/unit.test.mjs) and set ORCH_NO_MAIN.
 export {
+  asksForGoals,
+  asProgress,
+  currentMilestone,
+  milestoneOf,
+  refillsFailing,
+  asGoals,
+  freshGoals,
+  taskKey,
   contextUsed,
   contextWindow,
   contextStep,

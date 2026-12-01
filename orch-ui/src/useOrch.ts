@@ -10,15 +10,44 @@ import { notificationFor } from "./notifyText";
 import { baseName } from "./repoStatus";
 
 /** The architect's split of a big brief (`split_proposal`), waiting to be edited and queued. */
-/** `after[i]`: 1-based positions of the earlier goals goal i needs. */
-export type Proposal = { goals: string[]; after?: number[][]; at: number };
+/**
+ * `after[i]`: 1-based positions of the earlier goals goal i needs. `source: "tasks"`: picked from the repo's task list
+ * (Check tasks, or a "what's next?" goal), queued without a brief; `keys[i]`: goal i's task-list item. Check tasks adds
+ * where each item stands (`progress`) and the list it read (`file`).
+ */
+export type Proposal = {
+  goals: string[];
+  after?: number[][];
+  at: number;
+  source?: "tasks";
+  keys?: (string | null)[];
+  progress?: TaskProgress[];
+  file?: string;
+};
+/** `needs-you`: only the owner can settle it (`question`); `milestone`: the heading it is under. */
+export type TaskProgress = { item: string; status: "done" | "partial" | "open" | "needs-you"; note?: string; question?: string; milestone?: string };
 /** Everything the UI knows about one repo. */
 export type Session = { state: State; log: string[]; run: RunView | null; proposal?: Proposal };
 
-/** Only a proposal still to be edited and queued: `orch new` and a plain `orch split` queue theirs at once (`queued`). */
+/**
+ * Only a proposal still to be edited and queued: `orch new` and a plain `orch split` queue theirs at once (`queued`).
+ * One with no goals still shows when it carries a task-list report (Check tasks); otherwise it only carried its cost.
+ */
 const proposalOf = (e: OrchEvent): Proposal | undefined =>
-  e.type === "split_proposal" && !e.queued && Array.isArray(e.goals)
-    ? { goals: e.goals.filter((g: unknown) => typeof g === "string"), after: Array.isArray(e.after) ? e.after : undefined, at: e.t }
+  e.type === "split_proposal" && !e.queued && Array.isArray(e.goals) && (e.goals.length || (Array.isArray(e.progress) && e.progress.length))
+    ? {
+        goals: e.goals.filter((g: unknown) => typeof g === "string"),
+        after: Array.isArray(e.after) ? e.after : undefined,
+        at: e.t,
+        ...(e.source === "tasks"
+          ? {
+              source: "tasks" as const,
+              keys: Array.isArray(e.keys) ? e.keys : undefined,
+              ...(Array.isArray(e.progress) ? { progress: e.progress } : {}),
+              ...(typeof e.file === "string" ? { file: e.file } : {}),
+            }
+          : {}),
+      }
     : undefined;
 
 const stopped = (): OrchEvent => ({ type: "stopped", t: Date.now() });
