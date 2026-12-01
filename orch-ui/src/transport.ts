@@ -32,6 +32,23 @@ export type BrowserSetup = {
   enabled: boolean;
   browser: { path: string; via: string } | null;
 };
+/** `orch local --json`: Ollama as a repo sees it. */
+export type LocalModelInfo = {
+  name: string;
+  size?: number;
+  params?: string;
+  quant?: string;
+  /** The context it loads with; ctxSet false: Ollama's 4096 default. */
+  ctx?: number;
+  ctxSet?: boolean;
+  /** From a tool check (undefined: not checked yet). */
+  tools?: boolean;
+  toolsDetail?: string;
+  /** Loaded now: the share in GPU memory. */
+  gpu?: number;
+};
+export type LocalStatus = { baseUrl: string; reachable: boolean; version?: string; error?: string; model?: string; models: LocalModelInfo[] };
+export type LocalResult = { ok?: boolean; detail?: string; model?: string; warning?: string; name?: string; numGpu?: number };
 export type Handlers = {
   onInit(d: Init): void;
   onSession(s: State): void;
@@ -90,6 +107,10 @@ export interface Transport {
   doctor(repo: string, pr?: boolean): Promise<Finding[]>;
   browserSetup(repo: string): Promise<BrowserSetup>;
   configureBrowser(repo: string, action: "enable" | "disable" | "login", id?: string): Promise<void>;
+  /** Ollama and its models for this repo (orch local). */
+  localStatus(repo: string): Promise<LocalStatus>;
+  /** Set the repo's local model, check that a model calls tools, or make a 32k-context copy of it. */
+  localAction(repo: string, action: "use" | "check" | "fit", model: string): Promise<LocalResult>;
   /** The repo's Claude Code plugins with their token cost (slow; the browser server caches it). */
   plugins(repo: string, fresh?: boolean): Promise<Plugin[]>;
   /** Agents and skills discovered for a repo. */
@@ -336,6 +357,12 @@ const web: Transport = {
     return r.json();
   },
   configureBrowser: (repo, action, id) => post("browser", { repo, action, id }),
+  async localStatus(repo) {
+    const r = await api(`/api/local?repo=${encodeURIComponent(repo)}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+    return r.json();
+  },
+  localAction: (repo, action, model) => post("local", { repo, action, model }),
   async plugins(repo, fresh) {
     const r = await api(`/api/plugins?repo=${encodeURIComponent(repo)}${fresh ? "&fresh=1" : ""}`);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);

@@ -67,6 +67,27 @@ import type { OrchEventData, OrchEventType } from "./orch-events";
 import { appendRunHistory, createRunHistory, listRunHistory, readRunHistory } from "./orch-history";
 import { keepAwake } from "./orch-awake";
 import {
+  FIT_CTX,
+  MIN_CTX,
+  MIN_OLLAMA,
+  OLLAMA_PREFIX,
+  Slots,
+  contextOf,
+  fitModel,
+  gpuShare,
+  localEnv,
+  localModel,
+  localSettings,
+  ollamaApi,
+  probeTools,
+  versionAtLeast,
+  type LoadedModel,
+  type LocalConfig,
+  type LocalSettings,
+  type OllamaModel,
+  type OllamaShow,
+} from "./orch-local";
+import {
   DevServer,
   MAX_TARGETS,
   browserLogin,
@@ -95,7 +116,11 @@ const USAGE = `YAAIORCH (Yet Another AI Orchestrator) CLI. Run from the target r
               [--disable-skill NAME | --enable-skill NAME | --disable-agent NAME | --enable-agent NAME]
                         list agents + skills, use a custom agent in a built-in role, or turn a skill or
                         custom agent off in this repo (config skills.disable / agents.disable)
-  orch doctor [--json] [--pr]  check node, claude (installed, logged in), git and the repo (--pr: and what pull requests need)
+  orch doctor [--json] [--pr] [--local]  check node, claude (installed, logged in), git and the repo (--pr: and what
+                        pull requests need; --local, or a repo with config "local": Ollama and the local model)
+  orch local [status | check MODEL | fit MODEL [--ctx N] | use MODEL] [--json]   local models on Ollama: list them
+                        with their context and tool calls (status); one test call to see that a model calls tools (check);
+                        make a copy with 32k context that loads on your GPU (fit); make it this repo's local model (use)
   orch account [--json] [--login]  who claude is logged in as (for CLAUDE_CONFIG_DIR, else ~/.claude); --login opens a
                         terminal window running "claude auth login" for that folder
   orch continue SESSION  a terminal in this repo running "claude --resume SESSION": take over an agent's conversation
@@ -145,12 +170,15 @@ const USAGE = `YAAIORCH (Yet Another AI Orchestrator) CLI. Run from the target r
   orch browser [status | login [URL] | install]   the browser the checks use (status); log in to the app once in
                         a window on this repo's own browser profile, which the checks reuse (login); download
                         Chrome for Testing into ~/.yaaiorch/browser when no Chrome, Edge, Chromium or Brave is installed
-Options: --max-rounds N (5)  --power max|heavy|balanced|economy (heavy)
+Options: --max-rounds N (5)  --power max|heavy|balanced|economy|hybrid|local (heavy)
+                  hybrid: implementers on the local model, the rest on Claude; local: every role local
+                  (config "local": {"model": ...}; see "orch local")
          --max-cost USD (per goal, no limit by default)  --agent-timeout MINUTES (30)
          --poll SECONDS (15)  --until-empty  --dry-run (plan only; not with loop)
          --model architect=opus,impl=haiku,qa=sonnet,heavy=opus,dev=sonnet,<agent>=<model>
                   override the tier's model per role or per agent (aliases or full model IDs);
                   also "models" in .orchestrator/config.json. Aliases step up with the tier on escalation.
+                  "ollama/<model>" runs a role on a local Ollama model; "local" is config local.model.
          --on-limit wait|stop   on a Claude usage limit: wait for the reset and retry (default), or stop
                   (exit code 3); also "onLimit" in .orchestrator/config.json
          --keep-awake   keep the computer from sleeping while run, loop, new --start or group run works, so a
@@ -280,15 +308,43 @@ type Result = {
   session?: string;
 };
 
-const POWER = {
+type Power = "max" | "heavy" | "balanced" | "economy" | "hybrid" | "local";
+/** "local" is config local.model on Ollama (resolveLocal). `dev`, when set, is the fast path's model (else heavy). */
+const POWER: Record<Power, { arch: string; impl: string; heavy: string; qa: string; dev?: string }> = {
   max: { arch: "opus", impl: "opus", heavy: "opus", qa: "opus" },
   heavy: { arch: "opus", impl: "sonnet", heavy: "opus", qa: "opus" },
   balanced: { arch: "sonnet", impl: "sonnet", heavy: "opus", qa: "opus" },
   economy: { arch: "sonnet", impl: "haiku", heavy: "sonnet", qa: "sonnet" },
-} as const;
-type Power = keyof typeof POWER;
-/** Escalation order for stuck rounds. */
+  // Free implementers: plan and judge on Claude, build locally (the direct attempt too).
+  hybrid: { arch: "sonnet", impl: "local", heavy: "sonnet", qa: "sonnet", dev: "local" },
+  local: { arch: "local", impl: "local", heavy: "local", qa: "local" },
+};
+/** Escalation order for stuck rounds (Claude tiers). */
 const TIERS: Power[] = ["economy", "balanced", "heavy", "max"];
+const LOCAL_TIERS: Power[] = ["hybrid", "local"];
+
+/** Ollama settings from config `local` (set by parseOpts; defaults until then). */
+let LOCAL: LocalSettings = localSettings({}, {});
+/** Local calls at once (local.maxParallel), shared by every agent of this process. */
+let localSlots = new Slots(1);
+function setLocal(s: LocalSettings) {
+  LOCAL = s;
+  localSlots = new Slots(s.maxParallel);
+}
+/** "local" -> "ollama/<local.model>"; anything else as is. */
+function resolveLocal(model: string): string {
+  if (model !== "local") return model;
+  if (!LOCAL.model) throw new Error('no local model set: add "local": {"model": "<ollama model>"} to .orchestrator/config.json (see "orch local")');
+  return OLLAMA_PREFIX + LOCAL.model;
+}
+/**
+ * The tier a stuck round moves up to, or undefined at the top. A local tier moves to Claude (economy) unless
+ * local.escalate is false.
+ */
+function nextTier(p: Power): Power | undefined {
+  if (LOCAL_TIERS.includes(p)) return LOCAL.escalate ? "economy" : undefined;
+  return TIERS[TIERS.indexOf(p) + 1];
+}
 
 // ---------- model selection: per-agent override > per-role override > power tier ----------
 /** Roles that call a model. `dev` is the fast path's single agent; by default it uses the tier's heavy model. */
@@ -296,7 +352,7 @@ const ROLES = ["architect", "impl", "heavy", "qa", "dev"] as const;
 type Role = (typeof ROLES)[number];
 /** Overrides from --model and .orchestrator/config.json; anything unset comes from the power tier. */
 type Models = { roles: Partial<Record<Role, string>>; agents: Record<string, string> };
-const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]*$/;
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]*$/;
 /** Aliases move one step up this ladder when a stuck round escalates; full model IDs stay as set. */
 const ALIAS_LADDER = ["haiku", "sonnet", "opus"];
 
@@ -332,12 +388,16 @@ function mergeModels(cfg: Config["models"], cli: Models): Models {
 
 function tierModel(power: Power, role: Role): string {
   const t = POWER[power];
-  return role === "architect" ? t.arch : role === "dev" ? t.heavy : t[role];
+  return role === "architect" ? t.arch : role === "dev" ? (t.dev ?? t.heavy) : t[role];
 }
 
 function modelFor(power: Power, m: Models, role: Role, agent?: string): string {
-  return (agent && m.agents[agent]) || m.roles[role] || tierModel(power, role);
+  return resolveLocal((agent && m.agents[agent]) || m.roles[role] || tierModel(power, role));
 }
+
+/** Whether these settings run any role on a local model (then Ollama is checked up front). */
+const usesLocal = (power: Power, m: Models) =>
+  LOCAL_TIERS.includes(power) || [...Object.values(m.roles), ...Object.values(m.agents)].some((v) => v === "local" || !!(v && localModel(v)));
 
 const effectiveModels = (power: Power, m: Models) => Object.fromEntries(ROLES.map((r) => [r, modelFor(power, m, r)]));
 
@@ -894,6 +954,8 @@ type Config = {
   serve?: ServeConfig;
   /** false: no browser checks even with "serve". */
   visual?: boolean;
+  /** Local models on Ollama (orch-local.ts): address, the model "local" means, parallel calls, timeouts, escalation. */
+  local?: LocalConfig;
 };
 type Check = { name: string; command: string; ok: boolean; code: number | null; output: string; ms: number; gate?: true };
 
@@ -1463,8 +1525,10 @@ class UsageLimit extends Error {
 }
 const LIMIT_RE = /\b(?:hit|reached) your [^\n.]{0,40}?limit\b/i;
 /** Fatal errors end the whole goal; anything else is a task failure for the next round. */
-const isFatal = (e: unknown): e is BudgetExceeded | UsageLimit | QuestionResumeError =>
-  e instanceof BudgetExceeded || e instanceof UsageLimit || e instanceof QuestionResumeError;
+/** Ollama cannot serve a local model at all (not running, too old, model missing or too little context): stop the goal. */
+class LocalUnavailable extends Error {}
+const isFatal = (e: unknown): e is BudgetExceeded | UsageLimit | QuestionResumeError | LocalUnavailable =>
+  e instanceof BudgetExceeded || e instanceof UsageLimit || e instanceof QuestionResumeError || e instanceof LocalUnavailable;
 
 /**
  * Wall-clock time h:mm in an IANA zone, as epoch ms: today or tomorrow (whichever is next), or on `date`
@@ -2659,7 +2723,8 @@ async function runWithRetry(
   taskId?: number,
 ): Promise<Reply> {
   for (let attempt = 1; ; attempt++) {
-    await respectUsageCap(ctx);
+    // A local model uses no Claude subscription: its caps never hold it.
+    if (!localModel(model)) await respectUsageCap(ctx);
     try {
       return await runOnce(agent, model, prompt, ctx, readOnly, resume, activity, cwd, taskId);
     } catch (e) {
@@ -2693,6 +2758,42 @@ function parseCliOutput(out: string): CliResult | undefined {
   return r;
 }
 
+/** Ollama checked once per process and model: reachable, new enough, the model there with enough context. */
+const ollamaChecked = new Map<string, Promise<void>>();
+function checkOllama(model: string): Promise<void> {
+  let p = ollamaChecked.get(model);
+  if (!p) {
+    p = (async () => {
+      let version: string;
+      try {
+        version = (await ollamaApi<{ version: string }>(LOCAL.baseUrl, "/api/version")).version;
+      } catch (e) {
+        throw new LocalUnavailable(`Ollama is not reachable at ${LOCAL.baseUrl} (${msg(e)}); start it, or set local.baseUrl`);
+      }
+      if (!versionAtLeast(version, MIN_OLLAMA)) throw new LocalUnavailable(`Ollama ${version} is too old for Claude Code; update to ${MIN_OLLAMA} or newer`);
+      let show: OllamaShow;
+      try {
+        show = await ollamaApi<OllamaShow>(LOCAL.baseUrl, "/api/show", { model });
+      } catch {
+        throw new LocalUnavailable(`Ollama has no model "${model}"; run "ollama pull ${model}"`);
+      }
+      const c = contextOf(show);
+      if (c.numCtx < MIN_CTX)
+        throw new LocalUnavailable(
+          `${model} loads with ${c.numCtx} tokens of context; Claude Code needs at least ${MIN_CTX}. Run "orch local fit ${model}" and use the model it makes`,
+        );
+      localContexts.set(model, c.numCtx);
+    })();
+    ollamaChecked.set(model, p);
+    p.catch(() => ollamaChecked.delete(model));
+  }
+  return p;
+}
+const localContexts = new Map<string, number>();
+async function localContext(model: string): Promise<number | undefined> {
+  return localContexts.get(model);
+}
+
 async function runOnce(
   agent: Entry,
   model: string,
@@ -2706,7 +2807,17 @@ async function runOnce(
 ): Promise<Reply> {
   const { budget } = ctx;
   if (budget.cap !== undefined && budget.spent >= budget.cap) throw new BudgetExceeded(`budget of ${usd(budget.cap)} used up (${usd(budget.spent)} spent)`);
-  const ceiling = await reserve(budget);
+  // A local model (ollama/<name>): Claude Code talks to Ollama. It costs nothing, so it reserves no budget and gets no
+  // --max-budget-usd (the CLI prices unknown models anyway and would stop it); it waits for a free slot instead.
+  const local = localModel(model);
+  let window = contextWindow(model);
+  let releaseSlot: (() => void) | undefined;
+  if (local) {
+    await checkOllama(local);
+    window = (await localContext(local)) ?? window;
+    releaseSlot = await localSlots.acquire();
+  }
+  const ceiling = local ? undefined : await reserve(budget);
   let released = false;
   /** Give the reservation back and count what the call cost (once, however the call ends). */
   const settle = (cost: number, tokens?: TokenUsage) => {
@@ -2723,7 +2834,9 @@ async function runOnce(
   const cleanup = () => {
     permit?.cleanup();
     probe?.cleanup();
+    releaseSlot?.();
   };
+  const timeoutMs = local ? Math.round(ctx.timeoutMs * LOCAL.timeoutScale) : ctx.timeoutMs;
   return new Promise((resolve, reject) => {
     const args = [
       "-p",
@@ -2737,7 +2850,7 @@ async function runOnce(
       "--agent",
       agent.runAs ?? agent.name,
       "--model",
-      model,
+      local ?? model,
       // stream-json (needs --verbose) also carries rate_limit_event lines with the subscription's usage.
       "--output-format",
       "stream-json",
@@ -2751,7 +2864,11 @@ async function runOnce(
     ];
     let p: ChildProcess & { stdout: NonNullable<ChildProcess["stdout"]>; stdin: NonNullable<ChildProcess["stdin"]> };
     try {
-      p = spawnClaude(args, { ...(cwd ? { cwd } : {}), stdio: ["pipe", "pipe", "inherit"] }) as typeof p;
+      p = spawnClaude(args, {
+        ...(cwd ? { cwd } : {}),
+        ...(local ? { env: localEnv(process.env, LOCAL, local) } : {}),
+        stdio: ["pipe", "pipe", "inherit"],
+      }) as typeof p;
     } catch (e) {
       settle(0);
       cleanup();
@@ -2767,10 +2884,10 @@ async function runOnce(
       timedOut = true;
       killTree(p);
     };
-    let timer = setTimeout(onTimeout, ctx.timeoutMs);
+    let timer = setTimeout(onTimeout, timeoutMs);
     p.stdout.setEncoding("utf8"); // decode across chunk boundaries
     let out = "";
-    const readActivity = activity && activityReader(activity, activity.context && ((used) => activity.context!(used, contextWindow(model))));
+    const readActivity = activity && activityReader(activity, activity.context && ((used) => activity.context!(used, window)));
     p.stdout.on("data", (d: string) => {
       out += d;
       readActivity?.(d);
@@ -2780,11 +2897,11 @@ async function runOnce(
       clearTimeout(timer);
       cleanup();
       const r = parseCliOutput(out);
-      // Count the cost even when the call failed: the money is spent either way.
-      const cost = typeof r?.total_cost_usd === "number" ? r.total_cost_usd : 0;
+      // Count the cost even when the call failed: the money is spent either way. A local call's is made up by the CLI.
+      const cost = !local && typeof r?.total_cost_usd === "number" ? r.total_cost_usd : 0;
       settle(cost, r?.tokens);
       if (timedOut) {
-        const limit = ctx.timeoutMs >= 60_000 ? `${Math.round(ctx.timeoutMs / 60_000)} min` : `${Math.round(ctx.timeoutMs / 1000)} s`;
+        const limit = timeoutMs >= 60_000 ? `${Math.round(timeoutMs / 60_000)} min` : `${Math.round(timeoutMs / 1000)} s`;
         return reject(new Error(`${agent.name} timed out after ${limit}`));
       }
       if (r?.subtype === "error_max_budget_usd") return reject(new BudgetExceeded(`budget of ${usd(budget.cap ?? 0)} used up (${usd(budget.spent)} spent)`));
@@ -4177,6 +4294,180 @@ function doctor(pr = false): Finding[] {
   return f;
 }
 
+// ---------- local models (orch local; doctor's Ollama findings) ----------
+/** Tool-call probes by model and digest (a re-pulled model is probed again): ~/.yaaiorch/local-probes.json. */
+const probesFile = () => join(process.env.YAAIORCH_HOME || join(homedir(), ".yaaiorch"), "local-probes.json");
+type ProbeRecord = { digest?: string; ok: boolean; detail: string; at: string };
+function readProbes(): Record<string, ProbeRecord> {
+  return readJsonFile<Record<string, ProbeRecord>>(probesFile(), {});
+}
+function probeOf(name: string, digest: string | undefined): ProbeRecord | undefined {
+  const p = readProbes()[name];
+  return p && (!digest || !p.digest || p.digest === digest) ? p : undefined;
+}
+
+type LocalModelInfo = {
+  name: string;
+  size?: number;
+  params?: string;
+  quant?: string;
+  /** The context it loads with, and whether that was set (else Ollama's default). */
+  ctx?: number;
+  ctxSet?: boolean;
+  /** Tool calls, from `orch local check` (undefined: not checked yet). */
+  tools?: boolean;
+  toolsDetail?: string;
+  /** Loaded now: the share in GPU memory. */
+  gpu?: number;
+};
+type LocalStatus = { baseUrl: string; reachable: boolean; version?: string; error?: string; model?: string; models: LocalModelInfo[] };
+
+/** Settings from the config, or the defaults when the config's local section is bad (the error is reported). */
+function localFromConfig(): { s: LocalSettings; error?: string } {
+  try {
+    return { s: localSettings(readJsonFile<Config>(CONFIG_FILE, {}).local) };
+  } catch (e) {
+    return { s: localSettings({}), error: msg(e) };
+  }
+}
+
+async function localStatus(): Promise<LocalStatus> {
+  const { s, error } = localFromConfig();
+  const status: LocalStatus = { baseUrl: s.baseUrl, reachable: false, model: s.model, models: [], ...(error ? { error } : {}) };
+  try {
+    status.version = (await ollamaApi<{ version: string }>(s.baseUrl, "/api/version", undefined, 3000)).version;
+    status.reachable = true;
+  } catch (e) {
+    status.error ??= `Ollama is not reachable at ${s.baseUrl}: ${msg(e)}`;
+    return status;
+  }
+  const [tags, ps] = await Promise.all([
+    ollamaApi<{ models?: OllamaModel[] }>(s.baseUrl, "/api/tags").catch(() => ({ models: [] as OllamaModel[] })),
+    ollamaApi<{ models?: LoadedModel[] }>(s.baseUrl, "/api/ps").catch(() => ({ models: [] as LoadedModel[] })),
+  ]);
+  for (const m of tags.models ?? []) {
+    const info: LocalModelInfo = { name: m.name, size: m.size, params: m.details?.parameter_size, quant: m.details?.quantization_level };
+    try {
+      const c = contextOf(await ollamaApi<OllamaShow>(s.baseUrl, "/api/show", { model: m.name }));
+      info.ctx = c.numCtx;
+      info.ctxSet = c.set;
+    } catch {
+      /* listed but not readable: no context shown */
+    }
+    const probe = probeOf(m.name, m.digest);
+    if (probe) [info.tools, info.toolsDetail] = [probe.ok, probe.detail];
+    const loaded = ps.models?.find((p) => p.name === m.name);
+    if (loaded) info.gpu = gpuShare(loaded);
+    status.models.push(info);
+  }
+  return status;
+}
+
+/**
+ * Doctor's Ollama findings: only when this repo uses a local model (config local, or "local" / "ollama/..." in
+ * models), or with `doctor --local`. Network calls, so outside the synchronous doctor().
+ */
+async function localFindings(force = false): Promise<Finding[]> {
+  const cfg = readJsonFile<Config>(CONFIG_FILE, {});
+  const named = [...Object.values(cfg.models ?? {}), ...Object.values(cfg.models?.agents ?? {})];
+  const inModels = named.some((v) => typeof v === "string" && (v === "local" || !!localModel(v)));
+  if (!force && !cfg.local && !inModels) return [];
+  const st = await localStatus();
+  const f: Finding[] = [];
+  if (!st.reachable) return [{ name: "ollama", level: "fail", detail: st.error ?? `not reachable at ${st.baseUrl}` }];
+  const old = !versionAtLeast(st.version ?? "0", MIN_OLLAMA);
+  f.push({
+    name: "ollama",
+    level: st.error || old ? "fail" : "ok",
+    detail:
+      st.error ?? (old ? `${st.version} at ${st.baseUrl} is too old for Claude Code; update to ${MIN_OLLAMA} or newer` : `${st.version} at ${st.baseUrl}`),
+  });
+  if (!st.model) {
+    f.push({ name: "local model", level: "warn", detail: 'none set; "orch local use MODEL" picks the one "local" and the hybrid and local tiers use' });
+    return f;
+  }
+  const m = st.models.find((x) => x.name === st.model || x.name === `${st.model}:latest`);
+  if (!m) return [...f, { name: "local model", level: "fail", detail: `${st.model} is not in Ollama; run "ollama pull ${st.model}"` }];
+  const small = (m.ctx ?? 0) < MIN_CTX;
+  const spill = m.gpu !== undefined && m.gpu < 1 ? `; ${Math.round(m.gpu * 100)}% in GPU memory, the rest runs on the CPU (slow)` : "";
+  f.push({
+    name: "local model",
+    level: small ? "fail" : "ok",
+    detail: small
+      ? `${m.name} loads with ${m.ctx ?? "?"} tokens of context, Claude Code needs at least ${MIN_CTX}; run "orch local fit ${m.name}"`
+      : `${m.name}, ${m.ctx} tokens of context${spill}`,
+  });
+  f.push(
+    m.tools === undefined
+      ? { name: "local tools", level: "warn", detail: `not checked; run "orch local check ${m.name}" (one short call to the model)` }
+      : { name: "local tools", level: m.tools ? "ok" : "fail", detail: m.tools ? "calls tools" : (m.toolsDetail ?? "no tool calls") },
+  );
+  return f;
+}
+
+/** One tool-call probe of a model, remembered in local-probes.json. */
+async function localCheck(model: string): Promise<ProbeRecord> {
+  const { s } = localFromConfig();
+  const tags = await ollamaApi<{ models?: OllamaModel[] }>(s.baseUrl, "/api/tags");
+  const found = tags.models?.find((m) => m.name === model || m.name === `${model}:latest`);
+  if (!found) throw new Error(`Ollama has no model "${model}"; run "ollama pull ${model}"`);
+  const r = await probeTools(s.baseUrl, found.name);
+  const rec: ProbeRecord = { digest: found.digest, ...r, at: new Date().toISOString() };
+  writeFileAtomic(probesFile(), JSON.stringify({ ...readProbes(), [found.name]: rec }, null, 2) + "\n");
+  return rec;
+}
+
+/** Set config local.model (what "local" and the hybrid / local tiers use). */
+async function localUse(model: string) {
+  const { s } = localFromConfig();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model)) throw new Error(`"${model}" is not a model name`);
+  let warning: string | undefined;
+  try {
+    const c = contextOf(await ollamaApi<OllamaShow>(s.baseUrl, "/api/show", { model }));
+    if (c.numCtx < MIN_CTX) warning = `${model} loads with ${c.numCtx} tokens of context; run "orch local fit ${model}" and use the model it makes`;
+  } catch (e) {
+    warning = `could not check ${model} in Ollama (${msg(e)})`;
+  }
+  const cfg = readJsonFile<Config>(CONFIG_FILE, {});
+  cfg.local = { ...(cfg.local ?? {}), model };
+  writeFileAtomic(CONFIG_FILE, JSON.stringify(cfg, null, 2) + "\n");
+  return { ok: true, model, ...(warning ? { warning } : {}) };
+}
+
+async function localCommand(sub: string | undefined, arg: string | undefined, values: { json?: boolean; ctx?: string }) {
+  const out = (j: unknown, text: string) => console.log(values.json ? JSON.stringify(j) : text);
+  if (!sub || sub === "status") {
+    const st = await localStatus();
+    const rows = st.models.map(
+      (m) =>
+        `  ${m.name === st.model ? "*" : " "} ${m.name}  ${m.params ?? ""} ${m.quant ?? ""}  ctx ${m.ctx ?? "?"}${m.ctxSet ? "" : " (default)"}` +
+        `  tools ${m.tools === undefined ? "unchecked" : m.tools ? "yes" : "NO"}${m.gpu !== undefined ? `  loaded, ${Math.round(m.gpu * 100)}% GPU` : ""}`,
+    );
+    const head = `Ollama ${st.version} at ${st.baseUrl}${st.error ? ` (config: ${st.error})` : ""}\nlocal model: ${st.model ?? "none set (orch local use MODEL)"}`;
+    return out(st, st.reachable ? `${head}\n${rows.join("\n") || "  no models; ollama pull <model>"}` : (st.error ?? "Ollama is not reachable"));
+  }
+  if (!arg) throw new Error(`usage: orch local ${sub} MODEL`);
+  if (sub === "check") {
+    const r = await localCheck(arg);
+    out(r, `${arg}: ${r.ok ? "calls tools; it can drive Claude Code" : r.detail}`);
+    return process.exit(r.ok ? 0 : 1);
+  }
+  if (sub === "fit") {
+    const ctx = values.ctx !== undefined ? Number(values.ctx) : FIT_CTX;
+    if (!Number.isInteger(ctx) || ctx < MIN_CTX || ctx > 1_048_576) throw new Error(`--ctx must be a whole number from ${MIN_CTX}, got "${values.ctx}"`);
+    const r = await fitModel(localFromConfig().s.baseUrl, arg, ctx, (line) => console.error(line));
+    return out(
+      r,
+      `made ${r.name}${r.numGpu !== undefined ? ` (${r.numGpu} layers on the GPU)` : ""}; "orch local use ${r.name}" makes it this repo's local model`,
+    );
+  }
+  if (sub === "use") {
+    const r = await localUse(arg);
+    return out(r, `local model: ${arg}${r.warning ? `\nwarning: ${r.warning}` : ""}`);
+  }
+  throw new Error(`unknown: orch local ${sub} (status, check, fit, use)`);
+}
+
 /**
  * Pull requests and the GitHub CLI. `pr`: the caller opens pull requests (`doctor --pr`, the UI's switch), as does a
  * config with `pr`. gh is needed for GitHub issue intake, and for pull requests when origin is on GitHub; then a
@@ -4342,15 +4633,16 @@ async function execute(
 }
 
 /** A session from the round before, from a task of the same agent; one at most per agent and session. */
-type Session = { agent: string; id: string; files: string[]; round: number };
+type Session = { agent: string; id: string; files: string[]; round: number; local?: boolean };
 
 /**
  * Which earlier session a new task continues: the same agent's task from the round before that shares a file
  * with it (most shared files wins). With no file lists on either side, only when the agent had exactly one
  * task then and has exactly one now. Otherwise the task starts cold.
  */
-function pickSession(t: Task, sessions: Session[], tasksOfAgent: number): Session | undefined {
-  const mine = sessions.filter((s) => s.agent === t.agent);
+function pickSession(t: Task, sessions: Session[], tasksOfAgent: number, local = false): Session | undefined {
+  // A session lives where it ran: one from Ollama never continues on Claude, or the other way round.
+  const mine = sessions.filter((s) => s.agent === t.agent && !!s.local === local);
   const files = new Set((t.files ?? []).map(normPath));
   let best: Session | undefined;
   let bestShared = 0;
@@ -5556,13 +5848,13 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
     const exec = async (t: Task): Promise<Result> => {
       const id = idOf.get(t)!;
       const tasksOfAgent = plan.tasks.filter((x) => x.agent === t.agent && x.phase !== "verify").length;
-      const prev = o.resume && !o.worktrees ? pickSession(t, sessions, tasksOfAgent) : undefined;
+      const role: Role = t.agent === "dev" ? "dev" : t.heavy ? "heavy" : "impl";
+      const model = modelFor(agentPower.get(t.agent) ?? power, agentModels.get(t.agent) ?? models, role, t.agent);
+      const prev = o.resume && !o.worktrees ? pickSession(t, sessions, tasksOfAgent, !!localModel(model)) : undefined;
       emit("task_start", { round, id, agent: t.agent, phase: t.phase, ...(prev ? { resumed: prev.round } : {}) });
       try {
         if (o.worktrees && t.phase === "build" && worktreeErrors.has(t)) throw worktreeErrors.get(t)!;
         if (o.worktrees && t.phase === "build" && !worktrees.has(t)) throw new Error("could not prepare task worktree");
-        const role: Role = t.agent === "dev" ? "dev" : t.heavy ? "heavy" : "impl";
-        const model = modelFor(agentPower.get(t.agent) ?? power, agentModels.get(t.agent) ?? models, role, t.agent);
         const r = await execute(
           t,
           byName.get(t.agent)!,
@@ -5575,7 +5867,7 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
         );
         const status = /Status:\s*(COMPLETE|PARTIAL|FAILED)/i.exec(r.out)?.[1]?.toUpperCase() ?? (r.out.startsWith("PHANTOM") ? "PHANTOM" : "UNKNOWN");
         statuses.set(t, status);
-        if (r.session) roundSessions.push({ agent: t.agent, id: r.session, files: t.files ?? [], round });
+        if (r.session) roundSessions.push({ agent: t.agent, id: r.session, files: t.files ?? [], round, ...(localModel(model) ? { local: true } : {}) });
         if (!(o.worktrees && t.phase === "build"))
           emit("task_end", {
             round,
@@ -5925,17 +6217,17 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
       // when every task claims success (the plan or the verification is the problem), move the whole round up.
       const failedAgents = [...new Set(results.filter((r) => r.status && !["COMPLETE", "SKIPPED"].includes(r.status)).map((r) => r.agent))];
       const someWorked = results.some((r) => r.status === "COMPLETE");
-      const raisable = failedAgents.filter((a) => TIERS.indexOf(agentPower.get(a) ?? power) < TIERS.length - 1);
+      const raisable = failedAgents.filter((a) => nextTier(agentPower.get(a) ?? power));
       if (failedAgents.length && someWorked && raisable.length) {
         for (const a of raisable) {
-          agentPower.set(a, TIERS[TIERS.indexOf(agentPower.get(a) ?? power) + 1]);
+          agentPower.set(a, nextTier(agentPower.get(a) ?? power)!);
           agentModels.set(a, bumpAliases(agentModels.get(a) ?? models));
         }
         const moved = raisable.map((a) => `${a} -> ${agentPower.get(a)}`).join(", ");
         emit("stuck", { round, action: "escalate", reason: why, power, agents: Object.fromEntries(raisable.map((a) => [a, agentPower.get(a)])) });
         console.warn(`no progress (${why}); moving up only the failing tasks' agents: ${moved}`);
       } else {
-        const next = TIERS[TIERS.indexOf(power) + 1];
+        const next = nextTier(power);
         emit("stuck", { round, action: next ? "escalate" : "retry", reason: why, power: next ?? power });
         console.warn(`no progress (${why}); ${next ? `moving up to power ${next}` : "already at max power, retrying"}`);
         if (next) {
@@ -5945,6 +6237,17 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
       }
       note = `Note: ${why}. Do not repeat the previous plan; find the real cause and take a different approach.`;
       // A fresh look: the next round's agents start cold instead of continuing the approach that got stuck.
+      sessions = [];
+    } else if (LOCAL_TIERS.includes(power) && nextTier(power)) {
+      // A local model that made progress but failed: Claude takes over now rather than spending more slow rounds
+      // (local.escalate false keeps it local). Its sessions stay behind on Ollama.
+      const next = nextTier(power)!;
+      const why = "a round on the local model failed";
+      emit("stuck", { round, action: "escalate", reason: why, power: next });
+      console.warn(`${why}; moving up to power ${next}`);
+      power = next;
+      stuck = 0;
+      note = "";
       sessions = [];
     } else {
       stuck = 0;
@@ -6332,10 +6635,10 @@ async function loop(o: Opts, pollSec: number, untilEmpty: boolean) {
       else delete cur.resumeFrom;
       cur.seconds = (cur.seconds ?? 0) + Math.round((Date.now() - started) / 1000);
       // A failed goal gets another try, a tier higher, before the goals that build on it are blocked.
-      const tier = TIERS.indexOf(cur.power ?? o.power);
+      const tier = cur.power ?? o.power;
       if (outcome === "failed" && !noRetry && (cur.attempts ?? 0) < o.retries) {
         cur.attempts = (cur.attempts ?? 0) + 1;
-        cur.power = TIERS[Math.min(tier + 1, TIERS.length - 1)];
+        cur.power = nextTier(tier) ?? tier;
         cur.status = "pending";
         cur.note = `failed; retry ${cur.attempts} of ${o.retries} at power ${cur.power}`;
         console.log(`goal #${cur.id} failed; trying it again at power ${cur.power} (retry ${cur.attempts} of ${o.retries})`);
@@ -6475,6 +6778,7 @@ function parseOpts(values: Record<string, string | boolean | string[] | undefine
   if (!Number.isInteger(retries) || retries < 0 || retries > 3) throw new Error(`--retries must be 0 to 3, got "${values.retries ?? cfg.retries}"`);
   const { groupContext, readDirs } = memberFlags(values);
   const probe = probeFlag(values.probe);
+  loadLocal(cfg, power as Power, models);
   return {
     maxRounds,
     power: power as Power,
@@ -6585,6 +6889,23 @@ type GroupFlags = {
   branch?: boolean;
   pr?: boolean;
 };
+
+/**
+ * Config `local` into LOCAL. A bad local section only fails a run that uses a local model; one that does also
+ * needs local.model for the "local" alias (checked here, before any agent starts).
+ */
+function loadLocal(cfg: Config, power: Power, models: Models) {
+  try {
+    setLocal(localSettings(cfg.local));
+  } catch (e) {
+    if (usesLocal(power, models)) throw e;
+    return;
+  }
+  if (usesLocal(power, models)) {
+    effectiveModels(power, models);
+    for (const v of Object.values(models.agents)) resolveLocal(v);
+  }
+}
 
 /** `orch group run NAME "<goal>"`: exits 0 pass, 1 fail, 3 usage limit, 130 stopped. */
 async function groupRun(name: string | undefined, goal: string, values: GroupFlags): Promise<never> {
@@ -6755,6 +7076,8 @@ async function main() {
       "no-ci-watch": { type: "boolean", default: false },
       "no-visual": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
+      local: { type: "boolean", default: false },
+      ctx: { type: "string" },
       "save-agent": { type: "string" },
       swap: { type: "string" },
       unswap: { type: "string" },
@@ -6978,8 +7301,10 @@ async function main() {
         `${status.configDir}: ${status.loggedIn === true ? `logged in${who ? ` (${who})` : ""}` : status.loggedIn === false ? "not logged in" : "login status unknown"}`,
       );
     }
+    case "local":
+      return localCommand(rest[0], rest[1], { json: !!values.json, ctx: typeof values.ctx === "string" ? values.ctx : undefined });
     case "doctor": {
-      const findings = doctor(!!values.pr);
+      const findings = [...doctor(!!values.pr), ...(await localFindings(!!values.local))];
       if (values.json) console.log(JSON.stringify(findings));
       else for (const x of findings) console.log(`${x.level === "ok" ? "ok  " : x.level === "warn" ? "warn" : "FAIL"}  ${x.name}: ${x.detail}`);
       return process.exit(findings.some((x) => x.level === "fail") ? 1 : 0);
@@ -7068,6 +7393,12 @@ async function main() {
 
 // Unit tests import this file for its helpers (see test/unit.test.mjs) and set ORCH_NO_MAIN.
 export {
+  pickSession,
+  nextTier,
+  setLocal,
+  modelFor,
+  parseModelSpec,
+  usesLocal,
   contextUsed,
   contextWindow,
   contextStep,

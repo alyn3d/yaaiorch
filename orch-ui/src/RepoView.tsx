@@ -509,7 +509,7 @@ export const RepoView = memo(function RepoView({
             <div className="composer-bar">
               <div
                 className="pick-field"
-                title={`Power\nHow strong (and costly) the models are. economy is cheapest and fine for small, clear goals; heavy and max use Opus for planning and QA, for big or tricky ones. A stuck goal moves up a tier by itself.`}
+                title={`Power\nHow strong (and costly) the models are. economy is cheapest and fine for small, clear goals; heavy and max use Opus for planning and QA, for big or tricky ones. A stuck goal moves up a tier by itself. hybrid builds on a model on this computer (Ollama) while Claude plans and checks; local runs every role there, free and slower. Both need a local model set for the repo ("orch local use"); a failed local round moves up to economy.`}
               >
                 Power
                 <PickMenu label="Power" value={power} options={POWER_OPTIONS} onPick={(v) => setSettings({ ...settings, power: v as Power })} />

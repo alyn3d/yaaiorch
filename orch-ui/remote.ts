@@ -59,6 +59,7 @@ export const PC_ONLY = new Set([
   "/api/group-save",
   "/api/group-remove",
   "/api/browser", // POST approves a script to run
+  "/api/local", // POST sets the repo's local model, makes test calls and creates models in Ollama
   "/api/settings",
   "/api/clear-limit",
   "/api/profiles", // which Claude account folders exist

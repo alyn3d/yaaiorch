@@ -120,7 +120,7 @@ export type RemoteStatus = {
   /** Devices dropped at this start or when the tunnel's address changed, until one pairs again. */
   cleared: number;
 };
-export type Power = "max" | "heavy" | "balanced" | "economy";
+export type Power = "max" | "heavy" | "balanced" | "economy" | "hybrid" | "local";
 /** One of the user's Claude Code plugins (`orch plugins --json --details`). `enabled`: on in Claude Code itself. */
 export type Plugin = { id: string; name: string; scope: string; enabled: boolean; tokens?: number };
 export type RosterEntry = { name: string; description: string; source: "builtin" | "user" | "project"; content: string };

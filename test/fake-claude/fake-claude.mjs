@@ -11,7 +11,8 @@
 // Switches (environment):
 //   FAKE_LOG=<file>          append one line per call: agent, permission mode, settings file, model, budget cap,
 //                            and "adddirs=<a|b>" at the end when --add-dir was given
-//   FAKE_ENV_LOG=<file>      append "<agent> configdir=<CLAUDE_CONFIG_DIR or ->" per agent call (Claude profiles)
+//   FAKE_ENV_LOG=<file>      append "<agent> configdir=<CLAUDE_CONFIG_DIR or ->" per agent call (Claude profiles);
+//                            a local model's call (ANTHROPIC_BASE_URL set) also logs base, token, sonnet alias, apikey
 //   FAKE_PROMPTS=<dir>       write each call's prompt to <dir>/<time>-<pid>-<random>-<agent>.txt
 //   FAKE_QA=pass|fail|fail-once|needs-new   needs-new passes only if the prompt mentions src/ui.ts and src/api.ts;
 //                            fail-once fails the first verdict in the repo, then passes
@@ -136,7 +137,13 @@ const env = process.env;
 const agent = opt("--agent");
 let prompt = readFileSync(0, "utf8");
 const log = (s) => env.FAKE_LOG && appendFileSync(env.FAKE_LOG, s + "\n");
-if (env.FAKE_ENV_LOG) appendFileSync(env.FAKE_ENV_LOG, `${agent ?? "-"} configdir=${env.CLAUDE_CONFIG_DIR || "-"}\n`);
+if (env.FAKE_ENV_LOG) {
+  // A local model's call (Ollama): where it goes, with which token and model aliases; never an API key.
+  const local = env.ANTHROPIC_BASE_URL
+    ? ` base=${env.ANTHROPIC_BASE_URL} token=${env.ANTHROPIC_AUTH_TOKEN || "-"} sonnet=${env.ANTHROPIC_DEFAULT_SONNET_MODEL || "-"} apikey=${env.ANTHROPIC_API_KEY ? "set" : "-"}`
+    : "";
+  appendFileSync(env.FAKE_ENV_LOG, `${agent ?? "-"}${local} configdir=${env.CLAUDE_CONFIG_DIR || "-"}\n`);
+}
 // `/usage` as a local command, worded as the real CLI prints it (no model call, cost 0). Unset: an older CLI,
 // which sends it to the model like any prompt.
 const profileUsage = env.CLAUDE_CONFIG_DIR && env.FAKE_PROFILE_USAGE ? env.FAKE_PROFILE_USAGE.split(",").map(Number) : undefined;

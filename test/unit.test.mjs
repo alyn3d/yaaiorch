@@ -2158,3 +2158,144 @@ describe("release notes (orch-ui/scripts/release-notes.mjs)", () => {
     assert.ok(r.notesFor(readFileSync(join(root, "CHANGELOG.md"), "utf8"), version).length > 0);
   });
 });
+
+describe("local models (orch-local.ts)", () => {
+  let l;
+  let fake;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    l = await tsImport(pathToFileURL(join(root, "orch-local.ts")).href, import.meta.url);
+    fake = await import(pathToFileURL(join(root, "test", "fake-ollama.mjs")).href);
+  });
+
+  test("settings: localhost by default; a remote address only with allowRemote; limits checked", () => {
+    assert.deepEqual(l.localSettings({}, {}), { baseUrl: "http://localhost:11434", model: undefined, maxParallel: 1, timeoutScale: 3, escalate: true });
+    assert.equal(l.localSettings({ baseUrl: "http://127.0.0.1:9999/" }, {}).baseUrl, "http://127.0.0.1:9999");
+    assert.equal(l.localSettings({}, { ORCH_OLLAMA_URL: "http://localhost:1" }).baseUrl, "http://localhost:1");
+    assert.throws(() => l.localSettings({ baseUrl: "http://gpu-box:11434" }, {}), /not on this computer.*allowRemote/);
+    assert.equal(l.localSettings({ baseUrl: "http://gpu-box:11434", allowRemote: true }, {}).baseUrl, "http://gpu-box:11434");
+    assert.throws(() => l.localSettings({ baseUrl: "file:///x" }, {}), /http/);
+    assert.throws(() => l.localSettings({ maxParallel: 0 }, {}), /maxParallel/);
+    assert.throws(() => l.localSettings({ timeoutScale: 0.5 }, {}), /timeoutScale/);
+    assert.throws(() => l.localSettings({ model: "a b" }, {}), /invalid model/);
+    assert.equal(l.localSettings({ escalate: false }, {}).escalate, false);
+  });
+
+  test("model names, variants and versions", () => {
+    assert.equal(l.localModel("ollama/qwen3-coder:30b-32k"), "qwen3-coder:30b-32k");
+    assert.equal(l.localModel("sonnet"), undefined);
+    assert.equal(l.localModel("ollama/"), undefined);
+    assert.equal(l.variantName("qwen3-coder:30b", 32768), "qwen3-coder:30b-32k");
+    assert.equal(l.variantName("qwen3-coder:30b-32k", 65536), "qwen3-coder:30b-64k");
+    assert.equal(l.variantName("mistral", 32768), "mistral:latest-32k");
+    assert.equal(l.variantName("hf.co/org/model", 32768), "hf.co/org/model:latest-32k");
+    assert.ok(l.versionAtLeast("0.40.19", "0.14.0"));
+    assert.ok(l.versionAtLeast("0.14.0", "0.14.0"));
+    assert.ok(!l.versionAtLeast("0.5.7", "0.14.0"));
+    assert.ok(l.versionAtLeast("1.0.0-rc1", "0.14.0"));
+  });
+
+  test("context: the num_ctx parameter, else the 4096 default; layers; GPU share; real tool calls", () => {
+    const show = {
+      parameters: "stop <|im_end|>\nnum_ctx                        32768",
+      model_info: { "qwen3moe.context_length": 262144, "qwen3moe.block_count": 48 },
+    };
+    assert.deepEqual(l.contextOf(show), { numCtx: 32768, set: true, trained: 262144 });
+    assert.deepEqual(l.contextOf({ model_info: {} }), { numCtx: 4096, set: false, trained: undefined });
+    assert.equal(l.layersOf(show), 48);
+    assert.equal(l.gpuShare({ size: 200, size_vram: 50 }), 0.25);
+    assert.equal(l.gpuShare({}), undefined);
+    assert.ok(l.callsTool({ content: [{ type: "thinking" }, { type: "tool_use", name: "x" }] }));
+    assert.ok(!l.callsTool({ content: [{ type: "text", text: '{"name": "x"}' }] }), "a tool call written as text does not count");
+  });
+
+  test("a local call's environment goes to Ollama, maps every alias and never carries an API key", () => {
+    const env = l.localEnv({ PATH: "p", ANTHROPIC_API_KEY: "sk-secret" }, l.localSettings({}, {}), "m:32k");
+    assert.equal(env.PATH, "p");
+    assert.equal(env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(env.ANTHROPIC_BASE_URL, "http://localhost:11434");
+    assert.equal(env.ANTHROPIC_AUTH_TOKEN, "ollama");
+    for (const k of ["ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"])
+      assert.equal(env[k], "m:32k", k);
+    assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+  });
+
+  test("slots: at most n at once, in order", async () => {
+    const s = new l.Slots(1);
+    const order = [];
+    const r1 = await s.acquire();
+    const p2 = s.acquire().then((r) => (order.push(2), r));
+    const p3 = s.acquire().then((r) => (order.push(3), r));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(order, []);
+    r1();
+    r1(); // a second release is ignored
+    const r2 = await p2;
+    assert.deepEqual(order, [2]);
+    r2();
+    (await p3)();
+    assert.deepEqual(order, [2, 3]);
+  });
+
+  test("probe: a tool_use block passes, a tool call written as text fails", async () => {
+    const o = await fake.startFakeOllama({ models: { good: { ctx: 32768, tools: true }, bad: { ctx: 32768, tools: false } } });
+    try {
+      assert.deepEqual(await l.probeTools(o.url, "good"), { ok: true, detail: "calls tools" });
+      const bad = await l.probeTools(o.url, "bad");
+      assert.equal(bad.ok, false);
+      assert.match(bad.detail, /without a tool call/);
+      await assert.rejects(l.ollamaApi(o.url, "/api/show", { model: "nope" }), /404 model 'nope' not found/);
+    } finally {
+      await o.close();
+    }
+  });
+
+  test("fit: a variant with more context, and fewer GPU layers while it runs out of memory", async () => {
+    const o = await fake.startFakeOllama({ models: { "big:30b": { layers: 48 } }, oomAbove: 24 });
+    const small = await fake.startFakeOllama({ models: { tiny: { trained: 8192 } } });
+    try {
+      const lines = [];
+      const r = await l.fitModel(o.url, "big:30b", 32768, (s) => lines.push(s));
+      assert.deepEqual(r, { name: "big:30b-32k", numGpu: 24 });
+      assert.equal(o.models["big:30b-32k"].ctx, 32768);
+      assert.equal(lines.filter((x) => /out of GPU memory/.test(x)).length, 2, lines.join("\n"));
+      await assert.rejects(l.fitModel(small.url, "tiny"), /supports only 8192 tokens/);
+    } finally {
+      await o.close();
+      await small.close();
+    }
+  });
+});
+
+describe("local tiers (orch.ts)", () => {
+  test("local and hybrid resolve to the configured model; escalation goes to Claude unless turned off", () => {
+    o.setLocal({ baseUrl: "http://localhost:11434", model: "m:32k", maxParallel: 1, timeoutScale: 3, escalate: true });
+    const none = { roles: {}, agents: {} };
+    assert.equal(o.modelFor("local", none, "architect"), "ollama/m:32k");
+    assert.equal(o.modelFor("hybrid", none, "impl"), "ollama/m:32k");
+    assert.equal(o.modelFor("hybrid", none, "dev"), "ollama/m:32k", "the direct attempt runs locally too");
+    assert.equal(o.modelFor("hybrid", none, "architect"), "sonnet");
+    assert.equal(o.modelFor("heavy", o.parseModelSpec("impl=local,be=ollama/other:7b"), "impl"), "ollama/m:32k");
+    assert.equal(o.modelFor("heavy", o.parseModelSpec("be=ollama/other:7b"), "impl", "be"), "ollama/other:7b");
+    assert.ok(o.usesLocal("heavy", o.parseModelSpec("qa=local")));
+    assert.ok(!o.usesLocal("heavy", none));
+    assert.equal(o.nextTier("local"), "economy");
+    assert.equal(o.nextTier("hybrid"), "economy");
+    assert.equal(o.nextTier("economy"), "balanced");
+    assert.equal(o.nextTier("max"), undefined);
+    o.setLocal({ baseUrl: "http://localhost:11434", maxParallel: 1, timeoutScale: 3, escalate: false });
+    assert.equal(o.nextTier("hybrid"), undefined);
+    assert.throws(() => o.modelFor("local", none, "qa"), /no local model set/);
+  });
+
+  test("a session continues only where it ran: local with local, Claude with Claude", () => {
+    const t = { agent: "be", task: "x", phase: "build", files: ["a.ts"] };
+    const sessions = [
+      { agent: "be", id: "cloud", files: ["a.ts"], round: 1 },
+      { agent: "be", id: "here", files: ["a.ts"], round: 1, local: true },
+    ];
+    assert.equal(o.pickSession(t, sessions, 1, false)?.id, "cloud");
+    assert.equal(o.pickSession(t, sessions, 1, true)?.id, "here");
+    assert.equal(o.pickSession(t, sessions.slice(0, 1), 1, true), undefined);
+  });
+});
