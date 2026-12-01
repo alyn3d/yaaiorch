@@ -4541,27 +4541,23 @@ select,
   font-size: 13px;
   line-height: 1.55;
 }
-// Run settings' Local model group (LocalModel.tsx) and its popup's model list.
-.local-group {
-  gap: 8px;
-  .local-summary {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 0 6px;
-    font-size: 12.5px;
-    line-height: 1.45;
+// The repo header's Local model button (LocalModel.tsx): a dot for whether agents can use the model.
+.local-pick {
+  gap: 6px;
+  .local-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
   }
-  .local-current {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+  &.is-ready .local-dot {
+    background: var(--ok);
   }
-  .row {
-    padding: 0 6px;
+  &.is-warn .local-dot {
+    background: var(--warn);
   }
 }
+// The Local model popup's model list.
 .local-models {
   display: flex;
   flex-direction: column;

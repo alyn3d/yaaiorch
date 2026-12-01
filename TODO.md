@@ -237,7 +237,7 @@ Each item should show its effect in the evals before it becomes the default.
   API; tiers `hybrid` and `local`, `ollama/<model>` per role, `orch local status|check|fit|use`, doctor findings.
   Spike on an 8 GB laptop GPU: qwen2.5-coder:7b writes tool calls as text, qwen3:8b edits wrongly (12 min),
   qwen3-coder:30b (32k context, 18 layers on the GPU) fixes a bug correctly in 3.5 min.
-- [x] **Local model in the app**: Run settings' Local model group (Ollama found, the repo's model and whether it is
+- [x] **Local model in the app**: the repo header's **Local:** button next to **Claude:** (Ollama found, the repo's model and whether it is
   ready) and its popup (`LocalModel.tsx`: models with context and tool status; check tools, make a 32k copy, use for
   this repo), server `/api/local` (GET status; POST `use|check|fit`, PC_ONLY).
 - [ ] **More local in the app**: a local/cloud tag on task cards; Agent M's chat on the local model; pulling a model

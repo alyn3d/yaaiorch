@@ -14,6 +14,7 @@ import { DiffViewer, RunPanel, TokenCount } from "./RunView";
 import { BriefBox } from "./Brief";
 import { OpenIn } from "./OpenIn";
 import { AccountMenu } from "./AccountMenu";
+import { LocalModelButton } from "./LocalModel";
 import { MoreMenu } from "./MoreMenu";
 import { RepoAvatar } from "./RepoAvatar";
 import { toast } from "./Toaster";
@@ -306,6 +307,8 @@ export const RepoView = memo(function RepoView({
               Claude <strong>{profiles.find((p) => p.id === state.profile)?.name ?? "Default"}</strong>
             </span>
           )}
+          {/* Ollama lives on the PC: a paired phone does not get it (its routes are PC only). */}
+          {onAccounts && <LocalModelButton repo={repo} busy={busy} />}
           <OpenIn repo={repo} />
           <MoreMenu
             label="More actions for this repo"

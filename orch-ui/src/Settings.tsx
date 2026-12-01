@@ -8,7 +8,6 @@ import type { Power } from "./types";
 import { DEFAULT_PLUGINS, PluginsPanel, type PluginSettings } from "./Plugins";
 import { BrowserSetup } from "./BrowserSetup";
 import { AllowedCommands } from "./AllowedCommands";
-import { LocalModelGroup } from "./LocalModel";
 
 /** Roles that call a model; mirrors ROLES in orch.ts. */
 export const ROLES = ["architect", "impl", "heavy", "qa", "dev"] as const;
@@ -400,7 +399,6 @@ export function SettingsPanel({
             onChange={(v) => onChange({ ...settings, pr: v })}
           />
         </fieldset>
-        <LocalModelGroup repo={repo} busy={busy} />
       </div>
       <details className="models">
         <summary>Models {custom ? <span className="badge warn">{custom} custom</span> : <span className="muted">(from the {power} tier)</span>}</summary>

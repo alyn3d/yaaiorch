@@ -228,8 +228,9 @@ orch local use qwen3-coder:30b-32k     # this repo's local model (config "local"
 orch run "<goal>" --power hybrid
 ```
 
-In the app, **Run settings → Local model** shows whether Ollama is running and which model the repo uses;
-**Set up…** opens the model list with the same steps (check tools, make a 32k copy, use it for this repo).
+In the app, the **Local:** button at the top of a repo page, next to **Claude:**, shows whether Ollama is running and
+which model the repo uses (a green dot: ready); it opens the model list with the same steps (check tools, make a 32k
+copy, use it for this repo).
 
 - **`--power hybrid`**: the implementers (and the direct attempt) run locally; the architect and QA stay on Claude
   (Sonnet). A round that fails on the local model moves up to `economy` at once, so a weak local attempt costs
