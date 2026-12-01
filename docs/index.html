@@ -1802,14 +1802,16 @@
 
       /* Scroll ruler (built by script, wide screens with a mouse only): a tick per 1% of the scroll that moves
          with the page and swells under the marker, section marks where each section takes over, and the section
-         names in the right margin: passed ones stack at the top, the current one larger below them, upcoming
-         ones wait at the bottom. Hover shows a crosshair; a click scrolls there. */
+         titles on a rail: upcoming ones wait small in a row at the bottom, the next one bends up onto the ruler
+         letter by letter and climbs it as its section nears, then hooks into the top row as the current title
+         (large), pushing the one before into the small stack of passed titles. Hover shows a crosshair; a click
+         scrolls there. */
       .ruler, .ruler-nav { display: none; }
       @media (min-width: 1340px) and (hover: hover) and (pointer: fine) {
         .ruler { position: fixed; z-index: 6; top: 0; right: 0; bottom: 0; display: block; width: 56px; overflow: hidden; cursor: crosshair; }
       }
       @media (min-width: 1560px) and (hover: hover) and (pointer: fine) {
-        .ruler-nav { position: fixed; z-index: 6; top: 0; right: 68px; bottom: 0; display: block; width: 0; pointer-events: none; }
+        .ruler-nav { position: fixed; z-index: 6; inset: 0; display: block; pointer-events: none; }
       }
       .ruler::before { position: absolute; inset: 0; background: linear-gradient(to left, rgb(11 13 20 / 72%), rgb(11 13 20 / 0%)); content: ""; }
       .ruler-track { position: absolute; top: 0; right: 0; left: 0; will-change: transform; }
@@ -1827,11 +1829,13 @@
       .ruler-hover span { color: var(--text); }
       .ruler-hover { opacity: 0; transition: opacity 300ms ease; }
       .ruler.is-hover .ruler-hover { opacity: 1; }
-      .ruler-nav a { position: absolute; top: 0; right: 0; color: #7f8aa2; font: 10px/1 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; pointer-events: auto; transform: translateY(var(--y, 0px)) scale(var(--s, 1)); transform-origin: right center; transition: transform 900ms cubic-bezier(.16,1,.3,1), color 600ms ease; }
+      .ruler-nav a { color: #7f8aa2; text-decoration: none; transition: color 600ms ease; }
       .ruler-nav a.is-past { color: #59637b; }
-      .ruler-nav a.is-current { --s: 1.4; color: var(--text); }
+      .ruler-nav a.is-current { color: var(--text); }
       .ruler-nav a:hover { color: var(--text); }
-      .ruler-nav a:focus-visible { border-radius: 3px; outline: 2px solid var(--blue); outline-offset: 3px; }
+      /* One letter of a title: placed and turned by the script, at its centre, along the rail. */
+      .ruler-nav .rail-ch { position: absolute; top: 0; left: 0; font: 700 18px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: 0; white-space: pre; pointer-events: auto; will-change: transform; text-shadow: 0 0 4px var(--bg), 0 0 10px var(--bg); }
+      .ruler-nav a:focus-visible { outline: none; color: var(--blue); }
       #overview, #inside, #highlights, #mission, #remote, #accounts, #local, #get-started, #build { scroll-margin-top: 96px; }
       @media (prefers-reduced-motion: reduce) { .ruler-nav a, .ruler-hover { transition: none !important; } }
 
@@ -2689,10 +2693,17 @@
         const hoverReadout = make("span", "", hover);
         const nav = make("nav", "ruler-nav");
         nav.setAttribute("aria-label", "Page sections");
+        // Each title is its letters (spans placed by update); the link keeps the plain name for screen readers.
         for (const s of sections) {
           s.link = make("a", "", nav);
           s.link.href = `#${s.id}`;
-          s.link.textContent = s.name;
+          s.link.setAttribute("aria-label", s.name);
+          s.chars = [...s.name.toUpperCase()].map((ch) => {
+            const el = make("span", "rail-ch", s.link);
+            el.setAttribute("aria-hidden", "true");
+            el.textContent = ch;
+            return { el, ch, w: 0 };
+          });
         }
         document.body.append(ruler, nav);
 
@@ -2709,15 +2720,173 @@
         const reachedAt = (s) => clamp((s.el.getBoundingClientRect().top + window.scrollY - vh * 0.35) / maxScroll());
 
         const placeNav = () => {
-          const TOP = 92;
-          const GAP = 18;
           sections.forEach((s, i) => {
-            const y = i < current ? TOP + i * GAP : i === current ? TOP + i * GAP + 6 : vh - 34 - (sections.length - 1 - i) * GAP;
-            s.link.style.setProperty("--y", `${y}px`);
             s.link.classList.toggle("is-past", i < current);
             s.link.classList.toggle("is-current", i === current);
             if (i === current) s.link.setAttribute("aria-current", "location");
             else s.link.removeAttribute("aria-current");
+          });
+        };
+
+        // ---- the title rail ----
+        // Sizes are scales of the letters' 18px: small in the waiting rows and the passed stack, a little larger on
+        // the ruler, full size for the current title.
+        const SMALL = 0.56;
+        const ON_RULER = 0.66;
+        const TOP = 70; // the first passed title's row
+        const GAP = 17; // between stacked rows
+        const BIG = 12; // extra room above and below the current (large) title
+        const BOTTOM = 30; // the last waiting title's row, from the bottom
+        const BEND = 22; // radius of the bend from the bottom row up onto the ruler
+        const LEAVE = 60; // letters leave the ruler this far below the title's top row
+        const railX = () => window.innerWidth - 44;
+        const lerp = (a, b, t) => a + (b - a) * t;
+        const smooth = (t) => t * t * (3 - 2 * t);
+
+        // Letter widths at the full 18px, measured once the font is known.
+        const measure = () => {
+          const probe = sections[0]?.chars[0]?.el;
+          if (!probe) return;
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx.font = getComputedStyle(probe).font;
+          for (const s of sections) {
+            for (const c of s.chars) c.w = ctx.measureText(c.ch).width + 1.2;
+            s.width = s.chars.reduce((n, c) => n + c.w, 0);
+          }
+        };
+
+        // A title's rail: the bottom row, a quarter circle up onto the ruler, and the ruler up to just below the
+        // title's top row. Points carry the distance along the rail, the direction there and the letters' scale.
+        const buildRail = (s, i, topY) => {
+          const R = railX();
+          const rowEnd = R - BEND; // both rows end here, where the bend begins
+          const bottomY = vh - BOTTOM - (sections.length - 1 - i) * GAP;
+          const pts = [];
+          const add = (x, y, sc) => pts.push({ x, y, sc });
+          add(rowEnd - s.width * SMALL - 2, bottomY, SMALL);
+          add(rowEnd, bottomY, SMALL);
+          for (let k = 1; k <= 12; k++) {
+            const a = (Math.PI / 2) * (1 - k / 12);
+            add(rowEnd + BEND * Math.cos(a), bottomY - BEND + BEND * Math.sin(a), lerp(SMALL, ON_RULER, k / 12));
+          }
+          const leaveY = Math.min(bottomY - BEND - 1, topY + LEAVE);
+          add(R, leaveY, ON_RULER);
+          let d = 0;
+          pts[0].d = 0;
+          for (let k = 1; k < pts.length; k++) {
+            d += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+            pts[k].d = d;
+          }
+          for (let k = 0; k < pts.length; k++) {
+            const a = pts[Math.max(0, k - 1)];
+            const b = pts[Math.min(pts.length - 1, k + 1)];
+            pts[k].ang = Math.atan2(b.y - a.y, b.x - a.x);
+          }
+          return { pts, length: d, R, rowEnd, leaveY };
+        };
+
+        // The point of a rail at distance d (clamped to its ends).
+        const at = (rail, d) => {
+          const pts = rail.pts;
+          if (d <= 0) return pts[0];
+          if (d >= rail.length) return pts.at(-1);
+          let lo = 0;
+          let hi = pts.length - 1;
+          while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (pts[mid].d <= d) lo = mid;
+            else hi = mid;
+          }
+          const a = pts[lo];
+          const b = pts[hi];
+          const t = (d - a.d) / Math.max(1e-6, b.d - a.d);
+          return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), sc: lerp(a.sc, b.sc, t), ang: lerp(a.ang, b.ang, t) };
+        };
+
+        // A letter's flight off the ruler into its place in the top row: it swings left under the row and rises
+        // into its slot from below, so it never crosses the letters already in place (or the passed titles above).
+        const UNDER = 28;
+        const flightAt = (rail, slotX, topY, t) => {
+          const u = 1 - t;
+          const a = u * u * u;
+          const b = 3 * u * u * t;
+          const c = 3 * u * t * t;
+          const e = t * t * t;
+          const low = topY + UNDER;
+          return { x: (a + b) * rail.R + (c + e) * slotX, y: a * rail.leaveY + (b + c) * low + e * topY };
+        };
+        const flightLength = (rail, slotX, topY) => {
+          let n = 0;
+          let prev = flightAt(rail, slotX, topY, 0);
+          for (let k = 1; k <= 16; k++) {
+            const pt = flightAt(rail, slotX, topY, k / 16);
+            n += Math.hypot(pt.x - prev.x, pt.y - prev.y);
+            prev = pt;
+          }
+          return n;
+        };
+
+        // How far a title's first letter is along its rail. Letters fly at the speed they climbed, each over its own
+        // path, so the title is in place once its first letter (the farthest slot) has flown all of its path. It
+        // follows how far the section mark still is below the marker: the title lands as its section takes over.
+        const parkAt = (s, rail, topY, topScale) => {
+          const slotX = rail.rowEnd - s.width * topScale + (s.chars[0].w * topScale) / 2;
+          return rail.length + flightLength(rail, slotX, topY) - (s.chars[0].w * ON_RULER) / 2;
+        };
+        const firstAt = (s, rail, park, shift, markerY) => {
+          // Reduced motion: no travelling letters; a title is either in the top row or waiting in the bottom one.
+          if (reduced.matches) return sections.indexOf(s) <= current ? park : 0;
+          const below = s.at * docH + shift - markerY;
+          return Math.min(park, Math.max(0, park - below));
+        };
+
+        // Lay every title's letters out.
+        const placeRail = (shift, markerY) => {
+          // Where each title stands, at its full-size top row (a first pass, for the one before it to shrink by).
+          const lead = sections.map((s, i) => {
+            const topY = TOP + i * GAP + BIG;
+            const rail = buildRail(s, i, topY);
+            const park = parkAt(s, rail, topY, 1);
+            const d = firstAt(s, rail, park, shift, markerY);
+            // 0 until its leading letter leaves the ruler, 1 once the whole title sits in the top row.
+            const from = rail.length - s.width * ON_RULER;
+            return Math.max(0, Math.min(1, (d - from) / Math.max(1, park - from)));
+          });
+          sections.forEach((s, i) => {
+            // The current title is large; it shrinks into the passed stack as the next one flies in.
+            const leaving = smooth(lead[i + 1] ?? 0);
+            const topScale = lerp(1, SMALL, leaving);
+            const topY = TOP + i * GAP + BIG * (1 - leaving);
+            const rail = buildRail(s, i, topY);
+            const first = firstAt(s, rail, parkAt(s, rail, topY, topScale), shift, markerY);
+            // The top row: right-aligned with the bottom row, at the title's top size.
+            let slot = rail.rowEnd - s.width * topScale;
+            let d = first;
+            for (const c of s.chars) {
+              const wRail = c.w * at(rail, d).sc;
+              const mid = d + wRail / 2;
+              const slotX = slot + (c.w * topScale) / 2;
+              let x;
+              let y;
+              let deg;
+              let sc;
+              if (mid <= rail.length) {
+                // On the rail: along it, turned with it.
+                const pos = at(rail, mid);
+                ({ x, y, sc } = pos);
+                deg = (pos.ang * 180) / Math.PI;
+              } else {
+                // Peeled off the ruler: up, then over into its place in the top row, turning upright as it goes.
+                // Each letter covers its own path at the speed it climbed, so the letters stay apart.
+                const t = Math.min(1, (mid - rail.length) / Math.max(1, flightLength(rail, slotX, topY)));
+                ({ x, y } = flightAt(rail, slotX, topY, t));
+                deg = lerp(-90, 0, smooth(t));
+                sc = lerp(ON_RULER, topScale, smooth(t));
+              }
+              c.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${deg.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+              d += wRail;
+              slot += c.w * topScale;
+            }
           });
         };
 
@@ -2748,6 +2917,7 @@
             current = next;
             placeNav();
           }
+          if (getComputedStyle(nav).display !== "none") placeRail(shift, markerY);
         };
         const schedule = () => {
           if (!frame) frame = requestAnimationFrame(update);
@@ -2775,6 +2945,7 @@
             s.at = reachedAt(s);
             make("span", "ruler-mark", track).style.top = `${s.at * docH}px`;
           }
+          measure();
           placeNav();
           update();
         };

@@ -5,6 +5,10 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Changed
+
+- The landing page's section titles beside the scroll ruler travel now: the next section's title bends up off the waiting row onto the ruler and climbs it letter by letter as its section nears, then each letter swings into the top row as that section takes over, while the previous title shrinks into the passed ones. With reduced motion the titles just switch rows.
+
 ## [0.7.7] - 2026-12-01
 
 ### Added
