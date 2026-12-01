@@ -124,6 +124,7 @@ Other commands:
 | `orch run "<goal>"`                              | one goal, loops until QA passes or max rounds                                       |
 | `orch add "<goal>"` / `orch loop`                | queue goals and process them (`--until-empty` to stop when drained)                 |
 | `orch move ID up\|down`                          | reorder a pending goal among goals with the same priority                           |
+| `orch remove ID` / `orch restore ID`             | take a goal out of the queue (not a running one) / put a removed one back           |
 | `orch stop-after`                                | a running `loop` stops before its next goal (the current one finishes)              |
 | `orch status`                                    | show the queue                                                                      |
 | `orch history --json` / `orch history ID --json` | list recorded goal attempts / read one attempt's events                             |
@@ -136,9 +137,10 @@ Other commands:
 | `orch continue SESSION`                          | a terminal in the repo resuming an agent's session (the app's **Continue in Claude Code**)|
 | `orch agents`                                    | list the agents and skills the architect can use                                    |
 | `orch learn`                                     | study the repo once (read-only) and write the project brief that later goals reuse  |
+| `orch tasks`                                     | check the task list against the code (done, partial, open) and propose next goals    |
 | `orch plugins [--details]`                       | list your Claude Code plugins (with `--details`: context tokens each adds per call) |
 
-Options: `--power economy|balanced|heavy|max` (heavy), `--model architect=opus,impl=haiku,be=sonnet` (override models per role or per agent), `--on-limit wait|stop` (what to do at the Claude usage limit; default wait for the reset and continue), `--keep-awake` (keep the computer from sleeping while it works), `--usage-cap 5h=80,week=90` (pause before reaching the limit: at that percentage of the 5-hour or weekly window), `--plugins off` / `--disable-plugins ID,ID` / `--no-hooks` (run agents without your Claude Code plugins or hooks), `--no-brief` (do not keep a project brief), `--no-resume` (fix rounds start every implementer cold), `--approve-plan` (wait for you to build, edit or send back each plan), `--intake github:LABEL,backlog:FILE` (a loop pulls goals from GitHub issues or a backlog file), `--branch` (each goal on its own `orch/<id>-<slug>` branch; yours never changes), `--worktrees` (isolate parallel build tasks in Git worktrees), `--pr` (push a passed goal's branch and open a pull request with `gh`), `--strict-files` (a file changed outside the plan fails the round), `--max-cost-total USD` (budget for a whole `loop` run), `--no-notes` (do not keep lessons between goals), `--critic` (review each plan before building), `--diff-critic` (also review each round's change against the goal), `--review` / `--reviewers A,B` (review each change for bugs and security, optionally with your own agents), `--no-fast` (start with the full loop; by default one agent tries the goal first and the full loop runs only if that fails, see the [evals](docs/evals/2026-11-18.md)), `--max-rounds N` (5), `--max-cost USD`,
+Options: `--power economy|balanced|heavy|max` (heavy), `--model architect=opus,impl=haiku,be=sonnet` (override models per role or per agent), `--on-limit wait|stop` (what to do at the Claude usage limit; default wait for the reset and continue), `--keep-awake` (keep the computer from sleeping while it works), `--usage-cap 5h=80,week=90` (pause before reaching the limit: at that percentage of the 5-hour or weekly window), `--plugins off` / `--disable-plugins ID,ID` / `--no-hooks` (run agents without your Claude Code plugins or hooks), `--no-brief` (do not keep a project brief), `--no-resume` (fix rounds start every implementer cold), `--approve-plan` (wait for you to build, edit or send back each plan), `--intake github:LABEL,backlog:FILE` (a loop pulls goals from GitHub issues or a backlog file), `--refill N` (a loop queues the task list's next N goals whenever it runs dry; needs `--max-cost-total`), `--branch` (each goal on its own `orch/<id>-<slug>` branch; yours never changes), `--worktrees` (isolate parallel build tasks in Git worktrees), `--pr` (push a passed goal's branch and open a pull request with `gh`), `--strict-files` (a file changed outside the plan fails the round), `--max-cost-total USD` (budget for a whole `loop` run), `--no-notes` (do not keep lessons between goals), `--critic` (review each plan before building), `--diff-critic` (also review each round's change against the goal), `--review` / `--reviewers A,B` (review each change for bugs and security, optionally with your own agents), `--no-fast` (start with the full loop; by default one agent tries the goal first and the full loop runs only if that fails, see the [evals](docs/evals/2026-11-18.md)), `--max-rounds N` (5), `--max-cost USD`,
 `--agent-timeout MIN` (30), `--dry-run` (plan only). Run `orch` without arguments for the full usage.
 
 ### Browser UI
@@ -360,12 +362,21 @@ app bundles (`npm run fetch:node`: the official build for your platform, checked
   limit) or `--max-file-size` sets the limit.
 - **Goals from your backlog** (`orch intake --github LABEL`, `--backlog BACKLOG.md`; **Issues label** and
   **Import issues** in the queue section): open GitHub issues with a label (read with `gh`) and the unchecked
-  `- [ ]` items of a backlog file become goals, each once; your files are not changed. `orch loop --intake
+  `- [ ]` items of a backlog file become goals, each once; a goal that passes ticks its one-line item off. `orch loop --intake
 github:LABEL` (and **Loop (watch)** with a label) keeps pulling new issues in, and with `--pr` each pull request
   says `Closes #N`. orch comments on the issue when its goal starts, is done (with the pull request), fails (with
   what was still wrong) or is blocked (`--no-issue-comments` to stay quiet), and labels `p1`-`p9` or
   `priority: high|low` decide which runnable goal goes first. **Anyone who can set that label can direct the agents**: on GitHub that takes triage access,
   so pick a label only people you trust can set.
+- **Goals from your task list** (**Check tasks** under Big brief or in the repo's ⋯ menu; `orch tasks`): one
+  read-only call finds the repo's TODO, roadmap or backlog, shows each item as done, partial or open against the code,
+  and proposes the next goals for you to edit and queue. Typing "what's next?" as a goal does the same. A goal that
+  passes ticks its `- [ ]` item off in the same commit history. **Refill** in the queue section (`loop --refill N`)
+  goes further: whenever the queue runs dry, Process queue and Loop check the task list and queue its next N goals
+  without asking, until nothing is open, the budget is spent, or every goal of the last two refills failed. It needs
+  **Budget $** or a daily budget. With milestone headings in the list, a loop stays in the current milestone and stops
+  when it is done, so you decide when the next starts. Items that need your decision ("pick a payment provider") come
+  back as questions and are never built on a guess.
 - **Budget and progress for a whole queue.** **Budget $** in the queue section caps everything the queue runs
   together (Process queue, Loop, Queue and start; `--max-cost-total`), next to each goal's own **Max $**; the New
   project dialog has a **Total $** for the same. Above the queue, the latest brief's progress: a bar, "7 of 23

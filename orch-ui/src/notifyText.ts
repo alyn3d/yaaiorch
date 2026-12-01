@@ -11,9 +11,31 @@ export function notificationFor(repo: string, goal: string | undefined, e: Ev): 
   switch (e.type) {
     case "goal_end":
       if (e.usageLimit) return null; // the waiting event says it better
+      if (typeof e.proposed === "number")
+        return {
+          title: `${repo}: ${e.proposed ? `${e.proposed} goal${e.proposed === 1 ? "" : "s"} proposed` : "nothing new to propose"}`,
+          body: e.proposed ? "From the task list, under Big brief: edit them, then queue them." : "The queue already has every open task-list item.",
+        };
       return e.passed
         ? { title: `${repo}: goal passed`, body: what || "QA passed." }
         : { title: `${repo}: goal failed`, body: [what, typeof e.error === "string" ? e.error : ""].filter(Boolean).join("\n") || "QA did not pass." };
+    case "refill": {
+      if (e.stopped === "milestone")
+        return {
+          title: `${repo}: milestone ${typeof e.milestone === "string" ? `"${e.milestone}" ` : ""}done`,
+          body: typeof e.next === "string" ? `Next up: "${e.next}". Run the queue again to start it.` : "Nothing is left on the task list.",
+        };
+      if (e.stopped) return { title: `${repo}: refilling stopped`, body: "Every goal of the last two refills from the task list failed." };
+      const asks = Array.isArray(e.questions) ? (e.questions as { item?: unknown; question?: unknown }[]) : [];
+      const askText = asks.map((q) => `${String(q.item)}: ${String(q.question)}`).join("\n");
+      if (Array.isArray(e.ids) && e.ids.length)
+        return {
+          title: `${repo}: ${e.ids.length} goal${e.ids.length === 1 ? "" : "s"} from the task list`,
+          body: ((Array.isArray(e.goals) ? e.goals.map(String).join("\n") : "") + (asks.length ? `\nNeeds you: ${askText}` : "")).slice(0, 300),
+        };
+      // Nothing to build, but items wait for an answer: that is news; plain "nothing new" is not.
+      return asks.length ? { title: `${repo}: ${asks.length} task${asks.length === 1 ? " needs" : "s need"} you`, body: askText.slice(0, 300) } : null;
+    }
     case "group_end":
       return e.ok
         ? { title: `${repo}: group goal passed`, body: what || "Both repos built and the integration passed." }
