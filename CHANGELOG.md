@@ -5,9 +5,29 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-02
+
+### Added
+
+- Agent M explains every waiting command: under the command, one sentence on what it does and a risk rating (low, medium, high), from a Haiku call with no tools (new event `command_review`; its cost counts in the goal and the daily spend). `--no-command-review` or config `"commandReview": false` turns it off; the `local` tier never makes it.
+- **Agent M allows safe commands** (run settings, under Commands via Agent M; `--auto-commands`, config `"commands": "auto"`): a command Agent M rates low risk runs without asking you, if it is a single command of the project's own tools that stays in the repo (tests, linters, type checker, build). Shells, interpreters, installs and package runners, the network, deletion, git, container and cloud tools, chained commands, redirects and paths outside the repo always wait for you, whatever the rating. Its card says **allowed by Agent M** (decision `auto`), and with it on you are notified only for the commands left to you.
+- **Settings** dialog (the sidebar's settings button; it replaces the small popup): **General** (parallel runs, notifications, keep awake), **Limits**, **New repos**, **MCP servers**, **Plugins** and **Remote access**.
+- **Settings → Limits**: every Claude account's daily budget with today's spend in one place, the usage caps, and each account's latest 5-hour and weekly readings. The sidebar's **Limits** button opens it.
+- **Settings → New repos**: the run settings a repo starts with (power, rounds, max cost, the usage-limit choice, fast path, reviews, plan approval, Agent M, branches and pull requests, models), until it changes its own; **Use built-in defaults** forgets them. Repos with their own settings keep them.
+- **MCP servers per Claude account** (Settings → MCP servers; `orch mcp list|add|remove|login`): each account's servers grouped by where they come from (the account, this repo only, the repo's shared `.mcp.json`, plugins, claude.ai connectors) with their status, seen from any open repo. Add one (an address or a command, with headers or environment variables whose values never come back to the UI; a shared one must use `${VAR}` for secrets), remove one, or **Sign in** to one that needs it (a terminal window on that account). claude.ai connectors link to claude.ai's settings, where they are managed.
+- **Search for MCP servers** (Settings → MCP servers; `orch mcp search WORDS`): the official MCP registry, the server named the words first; **Use** fills in the Add form (address or `npx` / `uvx` / `docker` command, and the names of the keys it needs) for you to check and add. Anyone can publish there, which the page says.
+- **Plugins per Claude account** (Settings → Plugins; `orch plugins search [WORDS]`, `orch plugins install|uninstall|enable|disable ID`): search the account's marketplaces (its installed plugins first, then the most installed), install after a confirmation, switch on or off, uninstall. A plugin that runs a command to install is left to a terminal.
+
 ### Changed
 
 - The landing page's section titles beside the scroll ruler travel now: the next section's title bends up off the waiting row onto the ruler and climbs it letter by letter as its section nears, then each letter swings into the top row as that section takes over, while the previous title shrinks into the passed ones. With reduced motion the titles just switch rows.
+- Landing page and README: Agent M's explanations and safe-command mode, MCP servers and plugins per account, defaults for new repos; every screenshot taken again, plus one of Settings → MCP servers.
+- **Remote access** moved from its own page into Settings; **Remote** in the sidebar opens it there and still shows its status and pairing requests.
+
+### Fixed
+
+- Escape closes a dialog (New project, repo group, Settings) even after its focused button turned disabled, such as Search while it searches.
+- The server answers an `/api` path it does not know with a JSON 404 that says to restart it, instead of the UI's page (a newer UI on an older server showed "Unexpected token '<'").
 
 ## [0.7.7] - 2026-12-01
 
@@ -691,7 +711,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/alyn3d/yaaiorch/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/alyn3d/yaaiorch/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/alyn3d/yaaiorch/compare/v0.7.4...v0.7.5
