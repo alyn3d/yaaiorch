@@ -378,6 +378,18 @@ const soon = Date.now() + 3600000;
 // --free (the server's own refresh at start) costs nothing, as Claude Code's /usage.
 const cost = args.includes("--free") ? 0 : 0.25;
 if (args[0] === "usage") console.log(JSON.stringify(dir ? { fiveHour: { pct: 70, resetsAt: soon }, week: { pct: 30, resetsAt: soon }, cost } : { fiveHour: { pct: 12, resetsAt: soon }, cost }));
+// orch mcp: each account lists its own server; removing "nope" fails as claude does.
+if (args[0] === "mcp" && args[1] === "list")
+  console.log(JSON.stringify({ configDir: dir ?? "default", repo: process.cwd(), servers: [{ name: dir ? "work-mcp" : "home-mcp", source: "user" }] }));
+if (args[0] === "mcp" && args[1] === "remove" && args.includes("nope")) {
+  console.error("claude mcp remove failed: No MCP server found with name: nope");
+  process.exit(1);
+}
+// orch mcp search / plugins search: one result each, naming the account; plugins install|... answer ok.
+if (args[0] === "mcp" && args[1] === "search") console.log(JSON.stringify([{ id: "io.x/" + args[2], title: args[2], description: "", publisher: "io.x", version: "", kind: "remote" }]));
+if (args[0] === "plugins" && args[1] === "search")
+  console.log(JSON.stringify([{ id: (dir ? "work-" : "home-") + (args[2] === "--json" ? "all" : args[2]), name: "p", description: "", marketplace: "m", installed: false }]));
+if (args[0] === "plugins" && ["install", "uninstall", "enable", "disable"].includes(args[1])) console.log(JSON.stringify({ ok: true }));
 if (args[0] === "account") {
   if (args.includes("--login") && dir) writeFileSync(join(dir, "in"), "1");
   const loggedIn = !dir || existsSync(join(dir, "in"));
@@ -522,6 +534,89 @@ if (args[0] === "account") {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepEqual(list[1], { id: "work", loggedIn: true, email: "me@work.example", configDir: work, pending: false });
+  });
+
+  test("MCP servers per account: listed through orch mcp with that account's folder, cached, changed only from the PC's own UI", async () => {
+    const work = join(home, ".yaaiorch", "profiles", "work", "claude");
+    const mcpCalls = () => called().filter((c) => c.args[0] === "mcp");
+    const get = (q) => request(`/api/mcp?${new URLSearchParams(q)}`, { headers });
+    const before = mcpCalls().length;
+    const list = await get({ profile: "work" });
+    assert.equal(list.status, 200, list.text);
+    assert.deepEqual(
+      list.json().servers.map((s) => s.name),
+      ["work-mcp"],
+    );
+    let last = mcpCalls().at(-1);
+    assert.deepEqual(last.args, ["mcp", "list", "--json"]);
+    assert.equal(last.dir, work, "the profile's folder");
+    assert.equal(resolve(last.cwd), resolve(join(home, ".yaaiorch", "mcp")), "no repo: an empty folder of its own");
+    assert.deepEqual(
+      (await get({})).json().servers.map((s) => s.name),
+      ["home-mcp"],
+      "the default account's",
+    );
+    assert.equal(mcpCalls().length, before + 2);
+    await get({ profile: "work" });
+    assert.equal(mcpCalls().length, before + 2, "cached");
+    await get({ profile: "work", fresh: "1" });
+    assert.equal(mcpCalls().length, before + 3, "fresh asks again");
+    assert.equal((await get({ profile: "work", repo: a })).status, 200);
+    assert.equal(resolve(mcpCalls().at(-1).cwd), resolve(a), "seen from a repo: its project and local servers count");
+    assert.equal((await get({ profile: "nope" })).status, 500);
+    assert.equal((await get({ repo: join(home, "not-open") })).status, 500);
+
+    const server = { name: "sentry", transport: "http", url: "https://mcp.sentry.dev/mcp", headers: { Authorization: "Bearer x" } };
+    const added = await post("mcp", { action: "add", profile: "work", server });
+    assert.equal(added.status, 200, added.text);
+    last = mcpCalls().at(-1);
+    assert.deepEqual(last.args, ["mcp", "add", "--json"]);
+    assert.equal(last.dir, work);
+    await get({ profile: "work" });
+    assert.deepEqual(mcpCalls().at(-1).args, ["mcp", "list", "--json"], "a change drops that account's cached lists");
+    assert.equal((await post("mcp", { action: "remove", profile: "work", name: "sentry", scope: "user" })).status, 200);
+    assert.deepEqual(mcpCalls().at(-1).args, ["mcp", "remove", "sentry", "--scope", "user", "--json"]);
+    const failed = await post("mcp", { action: "remove", name: "nope" });
+    assert.equal(failed.status, 500);
+    assert.match(failed.json().error, /No MCP server found/);
+    assert.equal((await post("mcp", { action: "login", profile: "work", name: "auth-x" })).status, 200);
+    assert.deepEqual(mcpCalls().at(-1).args, ["mcp", "login", "auth-x", "--json"]);
+    for (const bad of [{ action: "nuke" }, { action: "add" }, { action: "remove" }, { action: "add", profile: "nope", server }])
+      assert.equal((await post("mcp", bad)).status === 200, false, JSON.stringify(bad));
+  });
+
+  test("searching servers and plugins: cached, per account; plugin changes only from the PC's own UI; an unknown /api path is JSON", async () => {
+    const work = join(home, ".yaaiorch", "profiles", "work", "claude");
+    const searches = () => called().filter((c) => c.args[1] === "search");
+    const get = (path) => request(path, { headers });
+    const before = searches().length;
+    const mcp = await get("/api/mcp-search?q=sentry");
+    assert.equal(mcp.status, 200, mcp.text);
+    assert.equal(mcp.json()[0].id, "io.x/sentry");
+    assert.deepEqual(searches().at(-1).args, ["mcp", "search", "sentry", "--json"]);
+    await get("/api/mcp-search?q=Sentry");
+    assert.equal(searches().length, before + 1, "cached, whatever the case");
+    assert.equal((await get("/api/mcp-search?q=%20")).status, 400);
+
+    const plugin = await get("/api/plugin-search?profile=work&q=figma");
+    assert.equal(plugin.json()[0].id, "work-figma");
+    assert.equal(searches().at(-1).dir, work, "the account's own marketplaces");
+    assert.equal((await get("/api/plugin-search?q=figma")).json()[0].id, "home-figma");
+    assert.equal((await get("/api/plugin-search?profile=work")).json()[0].id, "work-all");
+    const n = searches().length;
+    assert.equal((await post("plugin-action", { action: "install", profile: "work", id: "figma@official" })).status, 200);
+    const done = called().at(-1);
+    assert.deepEqual([done.args, done.dir], [["plugins", "install", "figma@official", "--json"], work]);
+    await get("/api/plugin-search?profile=work&q=figma");
+    assert.equal(searches().length, n + 1, "a change drops that account's cached searches");
+    await get("/api/plugin-search?q=figma");
+    assert.equal(searches().length, n + 1, "the other account's stay");
+    for (const bad of [{ action: "nuke", id: "x" }, { action: "install" }, { action: "install", id: "x", profile: "nope" }])
+      assert.notEqual((await post("plugin-action", bad)).status, 200, JSON.stringify(bad));
+
+    const unknown = await get("/api/no-such-route");
+    assert.equal(unknown.status, 404);
+    assert.match(unknown.json().error, /restart/);
   });
 
   test("a usage limit or a used-up budget holds only its own account's repos", async () => {

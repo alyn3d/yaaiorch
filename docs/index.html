@@ -2013,7 +2013,7 @@
               height="1080"
               loading="lazy"
               decoding="async"
-              alt="Agent M: an agent waits to run npm install zod (Allow, Always allow or Deny), and the chat sums up what waits for you."
+              alt="Agent M: an agent waits to run npm install zod, rated medium risk with a line on what it does (Allow, Always allow or Deny), and the chat sums up what waits for you."
             />
           </div>
           <figcaption>Simulated: approve the commands agents want to run, and ask Agent M what is going on.</figcaption>
@@ -2070,19 +2070,33 @@
           </div>
           <figcaption>Simulated: a Claude login per repo, with limits per account.</figcaption>
         </figure>
+        <figure class="shot-slide" id="shot-mcp">
+          <div class="shot-frame">
+            <img
+              src="assets/app-mcp.webp"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              decoding="async"
+              alt="Settings, MCP servers: the Work account's servers, and a search of the MCP registry for issues with four servers to add, hosted or run with npx and uvx."
+            />
+          </div>
+          <figcaption>Simulated: each account's MCP servers, and a search to add more.</figcaption>
+        </figure>
         </div>
         <div class="shot-progress" aria-hidden="true" hidden><span></span></div>
         <div class="shot-controls" role="group" aria-label="Choose a screenshot" hidden>
           <button type="button" aria-controls="shot-mission" aria-pressed="true">Mission control</button>
           <button type="button" aria-controls="shot-board" aria-pressed="false">Work board</button>
-          <button type="button" aria-controls="shot-approval" aria-pressed="false">Plan approval</button>
+          <button type="button" aria-controls="shot-approval" aria-pressed="false">Approval</button>
           <button type="button" aria-controls="shot-done" aria-pressed="false">Finished goal</button>
-          <button type="button" aria-controls="shot-diff" aria-pressed="false">Round diff</button>
+          <button type="button" aria-controls="shot-diff" aria-pressed="false">Diff</button>
           <button type="button" aria-controls="shot-agent-m" aria-pressed="false">Agent M</button>
           <button type="button" aria-controls="shot-settings" aria-pressed="false">Run settings</button>
           <button type="button" aria-controls="shot-new-project" aria-pressed="false">New project</button>
-          <button type="button" aria-controls="shot-group" aria-pressed="false">Repo groups</button>
+          <button type="button" aria-controls="shot-group" aria-pressed="false">Groups</button>
           <button type="button" aria-controls="shot-accounts" aria-pressed="false">Accounts</button>
+          <button type="button" aria-controls="shot-mcp" aria-pressed="false">MCP servers</button>
         </div>
         <div class="eval-proof" role="group" aria-label="Evaluation results, November 2026">
           <span class="eval-proof-count">164</span>
@@ -2252,7 +2266,8 @@
             </li>
             <li>
               <b>Separate setups.</b> Each profile keeps its own Claude folder: login, settings, plugins, MCP servers
-              and agents. Agent M's chat can run on either, and a repo group stays on one.
+              and agents. Settings lists each account's MCP servers and plugins, and searches the MCP registry and the
+              plugin marketplaces to add more. Agent M's chat can run on either, and a repo group stays on one.
             </li>
           </ul>
         </div>
@@ -2372,7 +2387,7 @@
             <h3>Use it your way</h3>
             <p>
               CLI, browser or desktop app (tray, taskbar progress, notifications), and your phone. Point at files with
-              <code>@</code>, paste a screenshot, bring your own agents and skills.
+              <code>@</code>, paste a screenshot, bring your own agents and skills. Set defaults once for every new repo.
             </p>
           </article>
           <article class="feature">
@@ -2426,10 +2441,11 @@
           </article>
           <article class="feature">
             <span class="feature-mark" aria-hidden="true">12</span>
-            <h3>Agent M: you approve every command</h3>
+            <h3>Agent M: commands you approve</h3>
             <p>
-              Agents ask to install or generate; each command waits for Allow, Always allow or Deny. Its chat answers
-              questions about your setup and runs.
+              Agents ask to install or generate; each command waits for Allow, Always allow or Deny, with a line on what
+              it does and its risk. Let Agent M pass low-risk tests and builds itself. Its chat answers questions about
+              your setup and runs.
             </p>
           </article>
           <article class="feature feature-wide">

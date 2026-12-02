@@ -188,8 +188,8 @@ Each item should show its effect in the evals before it becomes the default.
 - [x] **Ask Agent M**: a Haiku chat about the setup and open repos, read-only, with follow-ups.
 - [x] **Formatted answers**: the chat's Markdown (headings, lists, bold, code, links) as elements.
 - [x] **Faster first answer**: opening Agent M gathers the machine status in the background (`orch chat --warm`).
-- [ ] **What a command does**: a one-line explanation and risk note from Haiku under each waiting command; the human
-  still decides.
+- [x] **What a command does**: a one-line explanation and risk rating from Haiku under each waiting command
+  (`command_review`); with `--auto-commands`, low-risk commands of the project's own tools run without asking.
 - [x] **Always-allowed commands** per repo: listed in run settings, each removable (`orch allow`; 0.6.1).
 - [ ] **Verify the real flow** in the desktop app on a goal that needs a dependency. Done in browser mode (2026-11-20):
   an economy run asked for `npm install yaml`, the card's Allow ran it, the tests passed ($0.28).

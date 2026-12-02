@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { tip } from "./tip";
 import { X } from "lucide-react";
 
 /**
  * A modal form: a header with an icon tile, title, subtitle and ✕; a scrolling body; a footer bar for the actions.
- * Escape or a click on the blurred backdrop closes it. Used by New project and the repo group form.
+ * Escape or a click on the blurred backdrop closes it. Used by New project, the repo group form and Settings.
  */
 export function DialogShell({
   id,
@@ -29,6 +29,22 @@ export function DialogShell({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const box = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // Escape with the focus outside the dialog too: a focused button that turns disabled (Search → Searching…) drops the
+  // focus to the page, where the dialog's own key handler never hears it.
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && box.current?.contains(at)) return; // the dialog's handler has it
+      if (at && at !== document.body) return; // something else (a menu, another layer) has the focus
+      close.current();
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
   return (
     <div
       className="modal-backdrop dialog-backdrop"
@@ -37,6 +53,7 @@ export function DialogShell({
       }}
     >
       <section
+        ref={box}
         className={`card modal dialog ${className}`}
         role="dialog"
         aria-modal="true"

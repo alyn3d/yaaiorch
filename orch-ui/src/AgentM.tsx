@@ -8,6 +8,7 @@ import { baseName } from "./repoStatus";
 import { transport } from "./transport";
 import { Markdown } from "./AgentText";
 import { AccountMenu } from "./AccountMenu";
+import { tip } from "./tip";
 import "./AgentM.scss";
 
 export type CommandDecision = "allow" | "always" | "prefix" | "deny";
@@ -17,6 +18,7 @@ const OUTCOME: Record<string, { label: string; tone: string }> = {
   allow: { label: "allowed", tone: "done" },
   always: { label: "always allowed", tone: "done" },
   prefix: { label: "allowed with any arguments", tone: "done" },
+  auto: { label: "allowed by Agent M", tone: "done" },
   deny: { label: "denied", tone: "failed" },
   timeout: { label: "no answer, denied", tone: "failed" },
   cancelled: { label: "run stopped", tone: "" },
@@ -34,6 +36,33 @@ export function commandsOf(sessions: Record<string, Session>, order: string[]) {
     }
   }
   return { waiting, answered: answered.reverse() };
+}
+
+const RISK: Record<string, { label: string; tone: string }> = {
+  low: { label: "low risk", tone: "done" },
+  medium: { label: "medium risk", tone: "warn" },
+  high: { label: "high risk", tone: "failed" },
+};
+
+/** Agent M's check under a command: what it does and its risk, or that it is still checking (or could not). */
+function CommandReviewLine({ command }: { command: AgentCommand }) {
+  const r = command.review;
+  if (!r) return command.checking && !command.decision ? <p className="command-review muted">Agent M is checking this command…</p> : null;
+  if (r.error) return <p className="command-review muted">Agent M could not check this command: {r.error}</p>;
+  const risk = r.risk ? RISK[r.risk] : undefined;
+  return (
+    <div className="command-review">
+      <p>
+        {risk && (
+          <span className={`badge ${risk.tone}`} title={r.reason ? tip("Agent M's rating", r.reason) : undefined}>
+            {risk.label}
+          </span>
+        )}{" "}
+        <span className="md-inline">{r.summary}</span>
+      </p>
+      {r.manual && !command.decision && <p className="muted">Left to you: {r.manual}.</p>}
+    </div>
+  );
 }
 
 /** One command an agent wants to run: who asks, why, the exact command, and (while it waits) the answers. */
@@ -60,6 +89,7 @@ export function CommandCard({ repo, command, showRepo, onDecide }: { repo: strin
         <span className="muted">{command.tool === "PowerShell" ? "PS> " : "$ "}</span>
         {command.command}
       </pre>
+      <CommandReviewLine command={command} />
       {!outcome && onDecide && confirmPrefix && command.prefix && (
         <div className="prefix-confirm" role="group" aria-label={`Allow every ${command.prefix} command`}>
           <p>

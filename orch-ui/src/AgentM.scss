@@ -44,6 +44,18 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  .command-review {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    p {
+      margin: 0;
+    }
+    .badge {
+      margin-right: 4px;
+    }
+  }
   .prefix-confirm {
     display: flex;
     flex-direction: column;

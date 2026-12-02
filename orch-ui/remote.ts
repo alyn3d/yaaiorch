@@ -69,6 +69,8 @@ export const PC_ONLY = new Set([
   "/api/init-git", // creates a Git repository and commits the folder
   "/api/continue-session", // opens a terminal on the PC
   "/api/attach", // writes an image into the repo
+  "/api/mcp", // POST adds, removes or signs in to an account's MCP servers (and opens a terminal)
+  "/api/plugin-action", // installs, removes or switches an account's Claude Code plugins
 ]);
 
 /**

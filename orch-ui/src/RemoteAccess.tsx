@@ -90,14 +90,11 @@ export function RemoteAccess({ remote, guard }: { remote: RemoteStatus | null; g
   }[tunnel.status];
 
   return (
-    <div className="page remote-page">
-      <header className="page-head">
-        <h2>Remote access</h2>
-        <p className="muted">
-          Watch and steer YAAIORCH from your phone, through a Cloudflare quick tunnel (no account needed). Only devices you pair here get in; new ones can only
-          view until you allow control.
-        </p>
-      </header>
+    <div className="mcp-panel remote-settings">
+      <p className="dialog-intro">
+        Watch and steer YAAIORCH from your phone, through a Cloudflare quick tunnel (no account needed). Only devices you pair here get in; new ones can only
+        view until you allow control.
+      </p>
 
       <section className="card">
         <div className="row">

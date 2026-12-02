@@ -42,6 +42,10 @@
 //                            "<agent>: command=<cmd> behavior=<allow|deny> message=<why>"; FAKE_COMMAND_TOOL picks the tool
 //                            FAKE_COMMAND_CRASH=1: the agent dies hard (with the MCP server) while its command waits;
 //                            FAKE_COMMAND_DESC=<text>: the reason it gives (demos)
+//   FAKE_COMMAND_RISK=low|medium|high|bad   Agent M's command check ("You are Agent M checking a shell command")
+//                            (FAKE_COMMAND_SUMMARY: its sentence; FAKE_REVIEW_COST: its cost, else FAKE_COST; demos)
+//                            rates every command so (default low; bad: a reply without JSON) and logs
+//                            "command-review model=<m> cmd=<command>"
 //   FAKE_PROBE=<agent>=<path>[;<agent>=<path>]   with a "probe" server in --mcp-config (orch run --probe), that agent
 //                            calls its request tool with GET <path> and logs "<agent>: probe allowed=<--allowedTools> <reply>"
 //   FAKE_CHAT_REPLY=<text>   orch chat (Agent M) answers with this text (demos)
@@ -117,23 +121,152 @@ if (args[0] === "auth") {
   else console.log(JSON.stringify({ loggedIn: true }));
   process.exit(0);
 }
-// `plugin list --json` and `plugin details <id>`: two enabled plugins and a disabled one.
+// `plugin list --json` and `plugin details <id>`: two enabled plugins and a disabled one. `plugin list --available
+// --json` adds three marketplace plugins; `plugin install|uninstall|enable|disable ID` change the account's plugins,
+// kept in <CLAUDE_CONFIG_DIR>/.fake-plugins.json. "needs-cmd@market" declares a command to run, so it is refused
+// without -y, as the real CLI does.
 if (args[0] === "plugin") {
-  const plugins = [
-    { id: "caveman@caveman", scope: "user", enabled: true },
-    { id: "superpowers@claude-plugins-official", scope: "user", enabled: true },
-    { id: "old@market", scope: "user", enabled: false },
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  const state = dir ? join(dir, ".fake-plugins.json") : null;
+  const plugins =
+    state && existsSync(state)
+      ? JSON.parse(readFileSync(state, "utf8"))
+      : [
+          { id: "caveman@caveman", scope: "user", enabled: true },
+          { id: "superpowers@claude-plugins-official", scope: "user", enabled: true },
+          { id: "old@market", scope: "user", enabled: false },
+        ];
+  const market = [
+    {
+      pluginId: "figma@claude-plugins-official",
+      name: "figma",
+      description: "Figma designs in Claude Code",
+      marketplaceName: "claude-plugins-official",
+      installCount: 52000,
+    },
+    {
+      pluginId: "sentry@claude-plugins-official",
+      name: "sentry",
+      description: "Sentry issues and traces",
+      marketplaceName: "claude-plugins-official",
+      installCount: 9000,
+    },
+    { pluginId: "needs-cmd@market", name: "needs-cmd", description: "Runs a setup command", marketplaceName: "market", installCount: 12 },
   ];
-  if (args[1] === "list") console.log(JSON.stringify(plugins));
+  const fakeLog = (line) => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, `${line}\n`);
+  const save = () => state && writeFileSync(state, JSON.stringify(plugins));
+  const id = args[2];
+  const at = plugins.findIndex((p) => p.id === id);
+  if (args[1] === "list" && args.includes("--available"))
+    console.log(JSON.stringify({ installed: plugins, available: market.filter((m) => !plugins.some((p) => p.id === m.pluginId)) }));
+  else if (args[1] === "list") console.log(JSON.stringify(plugins));
   else if (args[1] === "details") console.log(`${args[2]}\n\nProjected token cost\n  Always-on:   ~1,234 tok   added to every session`);
+  else if (args[1] === "install") {
+    fakeLog(`plugin install ${id} configdir=${dir ?? ""}`);
+    if (id === "needs-cmd@market" && !args.includes("-y")) {
+      console.log(JSON.stringify({ error: "needs consent", shownCommand: "npm i -g needs-cmd" }));
+      process.exit(1);
+    }
+    if (!market.some((m) => m.pluginId === id)) {
+      console.error(`Plugin ${id} not found`);
+      process.exit(1);
+    }
+    if (at < 0) plugins.push({ id, scope: "user", enabled: true });
+    save();
+    console.log(JSON.stringify({ ok: true }));
+  } else if (["uninstall", "enable", "disable"].includes(args[1])) {
+    fakeLog(`plugin ${args[1]} ${id} configdir=${dir ?? ""}`);
+    if (at < 0) {
+      console.error(`Plugin ${id} is not installed`);
+      process.exit(1);
+    }
+    if (args[1] === "uninstall") plugins.splice(at, 1);
+    else plugins[at].enabled = args[1] === "enable";
+    save();
+    console.log(JSON.stringify({ ok: true }));
+  }
   process.exit(0);
 }
 
-// `mcp list`, as the real CLI prints it.
+// `mcp list|add-json|remove|login`, as the real CLI does. Servers live where Claude Code keeps them: the account's
+// .claude.json (CLAUDE_CONFIG_DIR, user scope; `projects[<cwd>]` local scope) and ./.mcp.json (project scope). The
+// account's claude.ai connectors: names in <CLAUDE_CONFIG_DIR>/.fake-connectors, one per line. Without CLAUDE_CONFIG_DIR
+// it lists one figma server, as before. A server whose name starts with "auth" needs authentication.
 if (args[0] === "mcp") {
-  if (process.env.FAKE_LOG) appendFileSync(process.env.FAKE_LOG, "mcp list\n");
-  console.log("Checking MCP server health...\n\nfigma: https://mcp.figma.com/mcp (HTTP) - ✓ Connected");
-  process.exit(0);
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  const file = dir ? join(dir, ".claude.json") : null;
+  const read = (f) => (f && existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {});
+  const cwd = process.cwd().replace(/\\/g, "/");
+  const fakeLog = (line) => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, `${line}\n`);
+  if (args[1] === "list") {
+    fakeLog("mcp list");
+    if (!dir) {
+      console.log("Checking MCP server health...\n\nfigma: https://mcp.figma.com/mcp (HTTP) - ✓ Connected");
+      process.exit(0);
+    }
+    const cj = read(file);
+    const all = { ...(cj.mcpServers ?? {}), ...(read(".mcp.json").mcpServers ?? {}), ...(cj.projects?.[cwd]?.mcpServers ?? {}) };
+    const lines = Object.entries(all).map(([name, c]) => {
+      const target = c.url ? `${c.url} (${c.type === "sse" ? "SSE" : "HTTP"})` : [c.command, ...(c.args ?? [])].join(" ");
+      return `${name}: ${target} - ${name.startsWith("auth") ? "! Needs authentication" : "✓ Connected"}`;
+    });
+    const connectors = existsSync(join(dir, ".fake-connectors")) ? readFileSync(join(dir, ".fake-connectors"), "utf8").split(/\r?\n/).filter(Boolean) : [];
+    for (const c of connectors) lines.push(`claude.ai ${c}: https://${c.toLowerCase().replace(/\W/g, "")}.example/mcp - ✓ Connected`);
+    console.log(`Checking MCP server health…\n\n${lines.join("\n")}`);
+    process.exit(0);
+  }
+  const scopeAt = args.indexOf("--scope");
+  const scope = scopeAt > 0 ? args[scopeAt + 1] : null;
+  const rest = args.slice(2).filter((_, i, all) => !(all[i] === "--scope" || all[i - 1] === "--scope"));
+  const save = (f, j) => writeFileSync(f, JSON.stringify(j, null, 2));
+  if (args[1] === "add-json") {
+    const [name, json] = rest;
+    fakeLog(`mcp add-json scope=${scope} name=${name} json=${json}`);
+    const server = JSON.parse(json);
+    if (scope === "project") save(".mcp.json", { mcpServers: { ...(read(".mcp.json").mcpServers ?? {}), [name]: server } });
+    else {
+      const cj = read(file);
+      if (scope === "local")
+        cj.projects = {
+          ...(cj.projects ?? {}),
+          [cwd]: { ...(cj.projects?.[cwd] ?? {}), mcpServers: { ...(cj.projects?.[cwd]?.mcpServers ?? {}), [name]: server } },
+        };
+      else cj.mcpServers = { ...(cj.mcpServers ?? {}), [name]: server };
+      save(file, cj);
+    }
+    console.log(`Added ${server.type} MCP server ${name} to ${scope} config`);
+    process.exit(0);
+  }
+  if (args[1] === "remove") {
+    const [name] = rest;
+    fakeLog(`mcp remove scope=${scope} name=${name}`);
+    const cj = read(file);
+    const p = read(".mcp.json");
+    let found = false;
+    if ((!scope || scope === "local") && cj.projects?.[cwd]?.mcpServers?.[name]) {
+      delete cj.projects[cwd].mcpServers[name];
+      found = true;
+    } else if ((!scope || scope === "project") && p.mcpServers?.[name]) {
+      delete p.mcpServers[name];
+      save(".mcp.json", p);
+      found = true;
+    } else if ((!scope || scope === "user") && cj.mcpServers?.[name]) {
+      delete cj.mcpServers[name];
+      found = true;
+    }
+    if (!found) {
+      console.error(`No MCP server found with name: ${name}`);
+      process.exit(1);
+    }
+    save(file, cj);
+    console.log(`Removed MCP server ${name}`);
+    process.exit(0);
+  }
+  if (args[1] === "login") {
+    fakeLog(`mcp login name=${rest[0]}`);
+    process.exit(0);
+  }
+  process.exit(1);
 }
 
 const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
@@ -320,10 +453,24 @@ if (env.FAKE_TRANSIENT_ONCE === agent) {
   }
 }
 
-if (cap !== null && cost > Number(cap)) {
+// Agent M's command check is a tiny Haiku call: FAKE_REVIEW_COST prices it on its own (demos), else FAKE_COST.
+const reviewing = prompt.startsWith("You are Agent M checking a shell command");
+const reviewCost = reviewing && env.FAKE_REVIEW_COST ? Number(env.FAKE_REVIEW_COST) : cost;
+if (cap !== null && reviewCost > Number(cap)) {
   log(`${agent}: over budget`);
   process.stdout.write(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: cost }));
   process.exit(1);
+}
+
+// Agent M's check of a waiting command (orch run --commands): one sentence and a risk rating.
+if (reviewing) {
+  const command = /<command>([\s\S]*?)<\/command>/.exec(prompt)?.[1] ?? "";
+  log(`command-review model=${opt("--model")} strict=${args.includes("--strict-mcp-config")} cmd=${command}`);
+  const risk = env.FAKE_COMMAND_RISK ?? "low";
+  reply(risk === "bad" ? "I would rather not say." : JSON.stringify({ summary: env.FAKE_COMMAND_SUMMARY ?? `Runs ${command}.`, risk, reason: "fake check" }), {
+    total_cost_usd: reviewCost,
+  });
+  process.exit(0);
 }
 
 // Agent M chat (orch chat): log how it was called and answer with what the status told it.

@@ -20,7 +20,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { Popover } from "./Popover";
+import { SettingsDialog, type SettingsSection } from "./SettingsDialog";
+import { LimitsSettings } from "./LimitsSettings";
 import { notifyOn as notifyOnSaved, onNotificationClick, setNotifyOn } from "./notify";
 import { useOrch } from "./useOrch";
 import { RepoView } from "./RepoView";
@@ -52,7 +53,6 @@ const ACTIVE_KEY = "yaaiorch.activeRepo";
 const OVERVIEW = "*overview";
 const AGENTS = "*agents";
 const AGENT_M = "*agent-m";
-const REMOTE = "*remote";
 const ACCOUNTS = "*accounts";
 export function App() {
   const {
@@ -83,6 +83,8 @@ export function App() {
   const [notifyOn, setNotifyOnState] = useState(notifyOnSaved);
   const [newProject, setNewProject] = useState(false);
   const [about, setAbout] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<SettingsSection | null>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const aboutButton = useRef<HTMLButtonElement>(null);
   const [agentRepo, setAgentRepo] = useState("");
   // Re-render every 30 s so the usage-limit banner disappears when its reset time passes.
@@ -168,13 +170,11 @@ export function App() {
       ? AGENTS
       : active === AGENT_M
         ? AGENT_M
-        : active === REMOTE && !client.remote
-          ? REMOTE
-          : active === ACCOUNTS && !client.remote
-            ? ACCOUNTS
-            : order.includes(active) || groups.includes(active) || (active === OVERVIEW && showOverview)
-              ? active
-              : (order[0] ?? "");
+        : active === ACCOUNTS && !client.remote
+          ? ACCOUNTS
+          : order.includes(active) || groups.includes(active) || (active === OVERVIEW && showOverview)
+            ? active
+            : (order[0] ?? "");
   // A click on a notification opens what it is about: Agent M's page for a command, else the repo or group.
   useEffect(() => onNotificationClick((t) => setActive(t.event === "command_wait" ? AGENT_M : t.repo)), []);
   useEffect(() => {
@@ -211,11 +211,9 @@ export function App() {
         ? "Agents"
         : current === AGENT_M
           ? "Agent M"
-          : current === REMOTE
-            ? "Remote access"
-            : current === ACCOUNTS
-              ? "Claude accounts"
-              : (sessions[current]?.state.group?.name ?? (current ? baseName(current) : "YAAIORCH"));
+          : current === ACCOUNTS
+            ? "Claude accounts"
+            : (sessions[current]?.state.group?.name ?? (current ? baseName(current) : "YAAIORCH"));
   /** Something waits for the human (a command, a pairing request): the menu button shows it while the drawer is shut. */
   const attention = waitingCommands + (client.remote ? 0 : (remote?.requests.length ?? 0));
 
@@ -325,10 +323,9 @@ export function App() {
           </button>
           {!client.remote && (
             <button
-              className={`nav-item ${current === REMOTE ? "active" : ""}`}
-              aria-current={current === REMOTE ? "page" : undefined}
-              onClick={() => setActive(REMOTE)}
-              title={"Remote\nWatch and steer YAAIORCH from your phone"}
+              className="nav-item"
+              onClick={() => setSettingsOpen("remote")}
+              title={"Remote\nWatch and steer YAAIORCH from your phone (Settings → Remote access)"}
             >
               <Smartphone className="nav-icon" size={16} strokeWidth={1.75} aria-hidden />
               <span className="nav-label">Remote</span>
@@ -504,53 +501,17 @@ export function App() {
             )}
             <span className="spacer" />
             {!client.remote && (
-              <Popover label="Settings" title="Parallel runs, notifications, keep awake" icon={<Settings2 size={16} aria-hidden />} className="foot-settings">
-                <label
-                  className="setting-row"
-                  title={
-                    "Parallel runs\nHow many repos may run at the same time; further starts wait for a free slot. Repos on one Claude account share its usage limit."
-                  }
-                >
-                  <span className="setting-text">
-                    <span className="setting-name">Parallel runs</span>
-                    <span className="setting-hint">Repos that may run at once</span>
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={16}
-                    value={maxParallel}
-                    onChange={(e) => {
-                      const n = Math.round(Number(e.target.value));
-                      if (n >= 1 && n <= 16) guard(() => setMaxParallel(n));
-                    }}
-                  />
-                </label>
-                <label
-                  className="setting-row"
-                  title={
-                    "Notify\nA desktop notification when a goal passes or fails, an agent or plan needs your input, or a run waits for the usage limit (only while this window is not in front)"
-                  }
-                >
-                  <span className="setting-text">
-                    <span className="setting-name">Notify</span>
-                    <span className="setting-hint">When a goal ends or needs you</span>
-                  </span>
-                  <input type="checkbox" role="switch" checked={notifyOn} onChange={(e) => void setNotifyOn(e.target.checked).then(setNotifyOnState)} />
-                </label>
-                <label
-                  className="setting-row"
-                  title={
-                    "Keep computer awake\nWhile a goal, queue, new project or group goal runs, this computer does not go to sleep on its own, so a run waiting out the usage limit carries on after the reset. The screen may still turn off; closing a laptop's lid or choosing Sleep still sleeps it. Applies to runs started from now on."
-                  }
-                >
-                  <span className="setting-text">
-                    <span className="setting-name">Keep computer awake</span>
-                    <span className="setting-hint">{global.keepAwake && running > 0 ? "Awake now, while runs go on" : "While runs go on"}</span>
-                  </span>
-                  <input type="checkbox" role="switch" checked={global.keepAwake} onChange={(e) => guard(() => transport.setKeepAwake(e.target.checked))} />
-                </label>
-              </Popover>
+              <button
+                ref={settingsButton}
+                className="ghost icon-button"
+                aria-label="Settings"
+                title={
+                  "Settings\nParallel runs, notifications, keep awake, limits, defaults for new repos, each Claude account's MCP servers and plugins, remote access"
+                }
+                onClick={() => setSettingsOpen("general")}
+              >
+                <Settings2 size={16} aria-hidden />
+              </button>
             )}
             <button ref={aboutButton} className="ghost icon-button" aria-label="About YAAIORCH" title="About YAAIORCH" onClick={() => setAbout(true)}>
               <Info size={16} aria-hidden />
@@ -573,11 +534,7 @@ export function App() {
             );
           })()}
           <fieldset className="contents" disabled={client.remote}>
-            <Limits
-              g={global}
-              onBudget={(v) => guard(() => transport.setDailyBudget(v))}
-              onCap={(w, v) => guard(() => transport.setUsageCap({ ...global.usageCap, [w]: v }))}
-            />
+            <Limits g={global} onOpen={client.remote ? undefined : () => setSettingsOpen("limits")} />
           </fieldset>
         </div>
       </aside>
@@ -596,6 +553,93 @@ export function App() {
       )}
       <main className="main">
         <ErrorBoundary resetKey={current}>
+          {settingsOpen && !client.remote && (
+            <SettingsDialog
+              key={settingsOpen}
+              initial={settingsOpen}
+              limits={
+                <LimitsSettings
+                  g={global}
+                  profiles={profiles}
+                  now={now}
+                  onBudget={(account, v) =>
+                    guard(() =>
+                      account === ""
+                        ? transport.setDailyBudget(v)
+                        : transport.saveProfiles(
+                            profiles.map(({ id, name, configDir, dailyBudget }) => ({
+                              id,
+                              name,
+                              configDir,
+                              dailyBudget: id === account ? (v ?? undefined) : dailyBudget,
+                            })),
+                          ),
+                    )
+                  }
+                  onCap={(w, v) => guard(() => transport.setUsageCap({ ...global.usageCap, [w]: v }))}
+                />
+              }
+              remote={<RemoteAccess remote={remote} guard={guard} />}
+              general={
+                <>
+                  <label
+                    className="setting-row"
+                    title={
+                      "Parallel runs\nHow many repos may run at the same time; further starts wait for a free slot. Repos on one Claude account share its usage limit."
+                    }
+                  >
+                    <span className="setting-text">
+                      <span className="setting-name">Parallel runs</span>
+                      <span className="setting-hint">Repos that may run at once</span>
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={16}
+                      value={maxParallel}
+                      onChange={(e) => {
+                        const n = Math.round(Number(e.target.value));
+                        if (n >= 1 && n <= 16) guard(() => setMaxParallel(n));
+                      }}
+                    />
+                  </label>
+                  <label
+                    className="setting-row"
+                    title={
+                      "Notify\nA desktop notification when a goal passes or fails, an agent or plan needs your input, or a run waits for the usage limit (only while this window is not in front)"
+                    }
+                  >
+                    <span className="setting-text">
+                      <span className="setting-name">Notify</span>
+                      <span className="setting-hint">When a goal ends or needs you</span>
+                    </span>
+                    <input type="checkbox" role="switch" checked={notifyOn} onChange={(e) => void setNotifyOn(e.target.checked).then(setNotifyOnState)} />
+                  </label>
+                  <label
+                    className="setting-row"
+                    title={
+                      "Keep computer awake\nWhile a goal, queue, new project or group goal runs, this computer does not go to sleep on its own, so a run waiting out the usage limit carries on after the reset. The screen may still turn off; closing a laptop's lid or choosing Sleep still sleeps it. Applies to runs started from now on."
+                    }
+                  >
+                    <span className="setting-text">
+                      <span className="setting-name">Keep computer awake</span>
+                      <span className="setting-hint">{global.keepAwake && running > 0 ? "Awake now, while runs go on" : "While runs go on"}</span>
+                    </span>
+                    <input type="checkbox" role="switch" checked={global.keepAwake} onChange={(e) => guard(() => transport.setKeepAwake(e.target.checked))} />
+                  </label>
+                </>
+              }
+              profiles={profiles}
+              repos={order}
+              currentRepo={order.includes(current) ? current : null}
+              profileOfRepo={(repo) => sessions[repo]?.state.profile ?? null}
+              onAccounts={() => setActive(ACCOUNTS)}
+              onClose={() => {
+                setSettingsOpen(null);
+                settingsButton.current?.focus();
+              }}
+            />
+          )}
           {about && (
             <About
               busy={running > 0}
@@ -734,7 +778,6 @@ export function App() {
           })}
 
           <fieldset className="contents" disabled={viewOnly}>
-            {current === REMOTE && <RemoteAccess remote={remote} guard={guard} />}
             {current === ACCOUNTS && (
               <AccountsPage
                 profiles={profiles}
@@ -747,7 +790,7 @@ export function App() {
                 guard={guard}
               />
             )}
-            {order.length === 0 && !newProject && current !== AGENT_M && current !== REMOTE && current !== ACCOUNTS && !groups.includes(current) && (
+            {order.length === 0 && !newProject && current !== AGENT_M && current !== ACCOUNTS && !groups.includes(current) && (
               <section className="empty-state">
                 <img src="/logo-64.png" alt="" width={48} height={48} />
                 <h2>No repo open</h2>

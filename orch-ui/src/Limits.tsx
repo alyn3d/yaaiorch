@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { tip } from "./tip";
 import { RefreshCw } from "lucide-react";
 import type { AccountLimits, Global, UsageWindow } from "./types";
@@ -24,7 +24,7 @@ export function overCap(g: Global, now: number) {
 }
 
 /** A number field edited as text and saved on Enter or blur. Empty = none; out-of-range input is dropped. */
-function LimitField({
+export function LimitField({
   label,
   title,
   value,
@@ -32,6 +32,7 @@ function LimitField({
   max,
   onSave,
   suffix,
+  className,
 }: {
   label: string;
   title: string;
@@ -39,6 +40,7 @@ function LimitField({
   min: number;
   max: number;
   suffix?: string;
+  className?: string;
   onSave: (v: number | null) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -49,7 +51,7 @@ function LimitField({
     if (v === null || (Number.isFinite(v) && v >= min && v <= max)) onSave(v);
   };
   return (
-    <label title={tip(label, title)}>
+    <label className={className} title={tip(label, title)}>
       {label}
       <input
         className="limit"
@@ -65,68 +67,31 @@ function LimitField({
   );
 }
 
-/** Sidebar footer: today's spend, with a Limits panel for the daily budget and the usage caps (the usage is in UsageBars). */
-export function Limits({ g, onBudget, onCap }: { g: Global; onBudget: (v: number | null) => void; onCap: (w: UsageWindow, v: number | null) => void }) {
+export const BUDGET_TIP =
+  "Spending cap per day (local time) for the repos on this Claude account. Each run's max cost is capped to what is left; when it is used up, new starts wait for tomorrow and a queue stops before its next goal. Empty = no cap.";
+export const capTip = (label: string) =>
+  `When a Claude account's ${label} usage reaches this percentage, its new runs wait and its running goals pause before their next agent call, until the window resets (a repo whose usage-limit setting is "Stop" stops instead). Empty = no cap.`;
+
+/** Sidebar footer: today's spend; on the PC a button to Settings → Limits (the daily budgets and usage caps; the usage is in UsageBars). */
+export function Limits({ g, onOpen }: { g: Global; onOpen?: () => void }) {
   const overBudget = g.budget.limit !== null && g.budget.spent >= g.budget.limit;
-  // A popover: a click outside it or Escape closes it.
-  const box = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const close = () => {
-      if (box.current) box.current.open = false;
-    };
-    const away = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) close();
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      close();
-      box.current?.querySelector("summary")?.focus();
-    };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  return (
-    <details className="limits" ref={box} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary title={"Limits\nToday's spend, the daily budget and the usage caps"}>
-        <span className={`meter ${overBudget ? "over" : ""}`} title={"Spent today\nSince midnight, local time"}>
-          {usd(g.budget.spent)}
-          {g.budget.limit !== null ? <span className="muted">/{usd(g.budget.limit)}</span> : null}
-        </span>
-        <span className="limits-label">Limits</span>
-      </summary>
-      <div className="limits-panel">
-        <LimitField
-          label="Daily $"
-          value={g.budget.limit}
-          min={0.01}
-          max={1e6}
-          onSave={onBudget}
-          title="Spending cap for all repos together, per day (local time). Each run's max cost is capped to what is left; when it is used up, new starts wait for tomorrow and a queue stops before its next goal. Empty = no cap."
-        />
-        {WINDOWS.map((w) => (
-          <LimitField
-            key={w.key}
-            label={`Pause at ${w.short.toLowerCase()} usage`}
-            suffix="%"
-            value={g.usageCap[w.key]}
-            min={1}
-            max={100}
-            onSave={(v) => onCap(w.key, v)}
-            title={`When the Claude subscription's ${w.label} usage reaches this percentage, new runs wait and running goals pause before their next agent call, until the window resets (with "Stop" as the usage-limit setting, the goal stops instead). Empty = no cap.`}
-          />
-        ))}
-        <p className="muted">
-          Usage comes from the latest agent call in any repo (Claude subscriptions only; API-key logins report none). A call already running can go a little
-          past a cap.
-        </p>
+  const meter = (
+    <span className={`meter ${overBudget ? "over" : ""}`}>
+      {usd(g.budget.spent)}
+      {g.budget.limit !== null ? <span className="muted">/{usd(g.budget.limit)}</span> : null}
+    </span>
+  );
+  if (!onOpen)
+    return (
+      <div className="limits" title={tip("Spent today", "Since midnight, local time, on the default Claude account")}>
+        {meter}
       </div>
-    </details>
+    );
+  return (
+    <button className="limits" onClick={onOpen} title={tip("Limits", "Today's spend (default account). Opens the daily budgets and usage caps in Settings.")}>
+      {meter}
+      <span className="limits-label">Limits</span>
+    </button>
   );
 }
 

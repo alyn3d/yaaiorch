@@ -147,8 +147,26 @@ export interface OrchEventData {
     description?: string;
     noAlways?: boolean;
     prefix?: string;
+    /** Agent M's check (`command_review`) follows. */
+    checking?: boolean;
+    /** --auto-commands: the check may allow it by itself, so its `command_review` says whether a human is needed. */
+    autoMode?: boolean;
   };
-  /** allow, always, prefix, deny, timeout or cancelled. */
+  /**
+   * Agent M's check of a waiting command: what it does and its risk (Haiku), or `error`. `manual`: why --auto-commands
+   * leaves it to a human whatever the risk; `auto`: allowed by itself (a `command_decided` "auto" follows).
+   */
+  command_review: Cost & {
+    id: string;
+    summary?: string;
+    risk?: "low" | "medium" | "high";
+    reason?: string;
+    manual?: string;
+    auto?: boolean;
+    autoMode?: boolean;
+    error?: string;
+  };
+  /** allow, always, prefix, auto (Agent M, low risk), deny, timeout or cancelled. */
   command_decided: { id: string; decision: string };
 
   // ---------- queue and loop ----------
@@ -265,6 +283,7 @@ const TYPES: { [K in OrchEventType]: true } = {
   question_wait: true,
   question_answered: true,
   command_wait: true,
+  command_review: true,
   command_decided: true,
   queue_item: true,
   queue_changed: true,
@@ -300,6 +319,7 @@ export const COST_EVENTS: ReadonlySet<string> = new Set<OrchEventType>([
   "review",
   "learn_end",
   "notes_tidy",
+  "command_review",
   "share_end",
   "split_proposal",
   "coverage",

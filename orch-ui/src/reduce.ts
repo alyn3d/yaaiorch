@@ -236,8 +236,32 @@ export function reduce(run: RunView | null, ev: OrchEvent): RunView | null {
               description: ev.description,
               noAlways: ev.noAlways === true || undefined,
               prefix: typeof ev.prefix === "string" ? ev.prefix : undefined,
+              checking: ev.checking === true || undefined,
             },
           ],
+        }
+      );
+    case "command_review":
+      return (
+        run && {
+          ...run,
+          cost: run.cost + (ev.cost ?? 0),
+          commands: run.commands?.map((c) =>
+            c.id === ev.id
+              ? {
+                  ...c,
+                  checking: undefined,
+                  review: {
+                    summary: ev.summary,
+                    risk: ev.risk,
+                    reason: ev.reason || undefined,
+                    manual: ev.manual,
+                    auto: ev.auto === true || undefined,
+                    error: ev.error,
+                  },
+                }
+              : c,
+          ),
         }
       );
     case "command_decided":

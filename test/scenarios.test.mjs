@@ -79,7 +79,7 @@ function orch(dir, args, env = {}) {
     cwd: dir,
     encoding: "utf8",
     timeout: 120_000,
-    env: { ...process.env, CLAUDE_BIN: FAKE, ORCH_EVENTS: "1", FORCE_COLOR: "0", FAKE_LOG: logFile, ...env },
+    env: { ...process.env, CLAUDE_BIN: FAKE, ORCH_EVENTS: "1", FORCE_COLOR: "0", FAKE_LOG: logFile, ORCH_CHAT_DIR: `${dir}.agent-m`, ...env },
   });
   const out = `${r.stdout}${r.stderr}`;
   const events = out
@@ -101,7 +101,7 @@ function orch(dir, args, env = {}) {
 function orchAsync(dir, args, env = {}) {
   const child = spawn(process.execPath, [TSX, ORCH, ...fullLoop(args)], {
     cwd: dir,
-    env: { ...process.env, CLAUDE_BIN: FAKE, ORCH_EVENTS: "1", FORCE_COLOR: "0", FAKE_LOG: `${dir}.fake.log`, ...env },
+    env: { ...process.env, CLAUDE_BIN: FAKE, ORCH_EVENTS: "1", FORCE_COLOR: "0", FAKE_LOG: `${dir}.fake.log`, ORCH_CHAT_DIR: `${dir}.agent-m`, ...env },
   });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
@@ -289,6 +289,156 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     const calls = readFileSync(envLog, "utf8").trim().split(/\r?\n/);
     assert.ok(calls.length >= 3, calls.join("\n"));
     for (const c of calls) assert.ok(c.endsWith(` configdir=${profile}`), c);
+  });
+
+  test("orch mcp: each Claude account lists, adds and removes its own servers; a repo adds its own; values never come back", () => {
+    const dir = repo();
+    const home = mkdtempSync(join(tmpdir(), "yaaiorch-accounts-"));
+    dirs.push(home);
+    const work = join(home, "work");
+    const play = join(home, "play");
+    mkdirSync(work, { recursive: true });
+    mkdirSync(play, { recursive: true });
+    writeFileSync(join(work, ".fake-connectors"), "Gmail\n");
+    const mcp = (account, args, input, cwd = dir) => {
+      const r = spawnSync(process.execPath, [TSX, ORCH, "mcp", ...args], {
+        cwd,
+        encoding: "utf8",
+        input: input === undefined ? "" : JSON.stringify(input),
+        env: { ...process.env, CLAUDE_BIN: FAKE, CLAUDE_CONFIG_DIR: account, FAKE_LOG: `${dir}.fake.log`, ORCH_TERMINAL_DRY: "1" },
+      });
+      return { code: r.status, out: `${r.stdout}${r.stderr}`, json: () => JSON.parse(r.stdout.trim().split(/\r?\n/).pop()) };
+    };
+    const names = (account, cwd = dir) =>
+      mcp(account, ["list", "--json"], undefined, cwd)
+        .json()
+        .servers.map((s) => `${s.source}:${s.name}`);
+
+    assert.deepEqual(names(work), ["claude.ai:claude.ai Gmail"], "the work account's connector");
+    assert.deepEqual(names(play), [], "the other account has none");
+
+    const add = mcp(work, ["add", "--json"], {
+      name: "sentry",
+      transport: "http",
+      url: "https://mcp.sentry.dev/mcp",
+      headers: { Authorization: "Bearer sk-secret-1" },
+    });
+    assert.equal(add.code, 0, add.out);
+    assert.doesNotMatch(add.out, /sk-secret/);
+    const listed = mcp(work, ["list", "--json"]);
+    assert.doesNotMatch(listed.out, /sk-secret/);
+    const sentry = listed.json().servers.find((s) => s.name === "sentry");
+    assert.deepEqual([sentry.source, sentry.transport, sentry.status, sentry.headerKeys], ["user", "http", "connected", ["Authorization"]]);
+    assert.deepEqual(names(play), [], "added to the work account only");
+
+    // This repo only (local), and shared (.mcp.json, which refuses a literal credential).
+    assert.equal(mcp(work, ["add"], { name: "auth-local", scope: "local", transport: "stdio", command: "npx", args: ["local-mcp"] }).code, 0);
+    const literal = mcp(work, ["add"], { name: "shared", scope: "project", transport: "stdio", command: "npx", env: { API_TOKEN: "abc" } });
+    assert.notEqual(literal.code, 0);
+    assert.match(literal.out, /committed/);
+    assert.equal(mcp(work, ["add"], { name: "shared", scope: "project", transport: "stdio", command: "npx", env: { API_TOKEN: "${API_TOKEN}" } }).code, 0);
+    assert.ok(existsSync(join(dir, ".mcp.json")));
+    assert.deepEqual(names(work), ["user:sentry", "local:auth-local", "project:shared", "claude.ai:claude.ai Gmail"]);
+    const elsewhere = repo();
+    assert.deepEqual(names(work, elsewhere), ["user:sentry", "claude.ai:claude.ai Gmail"], "another repo sees the account's servers only");
+    assert.equal(
+      mcp(work, ["list", "--json"])
+        .json()
+        .servers.find((s) => s.name === "auth-local").status,
+      "auth",
+    );
+
+    // Sign in: a terminal on that account; claude.ai connectors are connected on claude.ai.
+    const login = mcp(work, ["login", "auth-local"]);
+    assert.equal(login.code, 0, login.out);
+    assert.match(login.out, /mcp login auth-local/);
+    const connector = mcp(work, ["login", "claude.ai Gmail"]);
+    assert.notEqual(connector.code, 0);
+    assert.match(connector.out, /claude\.ai's settings/);
+
+    assert.equal(mcp(work, ["remove", "sentry", "--scope", "user", "--json"]).code, 0);
+    assert.equal(mcp(work, ["remove", "auth-local"]).code, 0);
+    assert.deepEqual(names(work), ["project:shared", "claude.ai:claude.ai Gmail"]);
+    assert.notEqual(mcp(work, ["remove", "nope"]).code, 0);
+    assert.notEqual(mcp(work, ["remove", "../x"]).code, 0);
+    assert.notEqual(mcp(work, ["add"], { name: "x", transport: "http", url: "ftp://a" }).code, 0);
+  });
+
+  test("orch mcp search reads the registry; orch plugins search and install change only that account's plugins", async () => {
+    const { createServer } = await import("node:http");
+    const asked = [];
+    const registry = createServer((req, res) => {
+      asked.push(req.url);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          servers: [
+            { server: { name: "io.other/sentry-extra", packages: [{ registryType: "npm", identifier: "sentry-extra", version: "1.0.0" }] } },
+            { server: { name: "io.sentry/sentry", title: "Sentry", remotes: [{ type: "streamable-http", url: "https://mcp.sentry.dev/mcp" }] } },
+          ],
+        }),
+      );
+    });
+    await new Promise((ok) => registry.listen(0, "127.0.0.1", ok));
+    const dir = repo();
+    const home = mkdtempSync(join(tmpdir(), "yaaiorch-plugins-"));
+    dirs.push(home);
+    const work = join(home, "work");
+    const play = join(home, "play");
+    mkdirSync(work, { recursive: true });
+    mkdirSync(play, { recursive: true });
+    const run = (account, args) =>
+      new Promise((ok) => {
+        const p = spawn(process.execPath, [TSX, ORCH, ...args], {
+          cwd: dir,
+          env: { ...process.env, CLAUDE_BIN: FAKE, CLAUDE_CONFIG_DIR: account, ORCH_MCP_REGISTRY: `http://127.0.0.1:${registry.address().port}/` },
+        });
+        let out = "";
+        let err = "";
+        p.stdout.on("data", (d) => (out += d));
+        p.stderr.on("data", (d) => (err += d));
+        p.on("close", (code) => ok({ code, out: `${out}${err}`, json: () => JSON.parse(out.trim().split(/\r?\n/).pop()) }));
+      });
+    try {
+      const found = await run(work, ["mcp", "search", "sentry", "--json"]);
+      assert.equal(found.code, 0, found.out);
+      assert.match(asked[0], /^\/v0\/servers\?search=sentry&version=latest/);
+      assert.deepEqual(
+        found.json().map((f) => [f.id, f.add.transport]),
+        [
+          ["io.sentry/sentry", "http"],
+          ["io.other/sentry-extra", "stdio"],
+        ],
+        "the server named the query first",
+      );
+      assert.notEqual((await run(work, ["mcp", "search"])).code, 0, "nothing to search for");
+
+      const plugins = async (account, q = []) => (await run(account, ["plugins", "search", ...q, "--json"])).json();
+      assert.deepEqual(
+        (await plugins(work, ["figma"])).map((p) => [p.id, p.installed]),
+        [["figma@claude-plugins-official", false]],
+      );
+      const install = await run(work, ["plugins", "install", "figma@claude-plugins-official", "--json"]);
+      assert.equal(install.code, 0, install.out);
+      assert.deepEqual(
+        (await plugins(work, ["figma"])).map((p) => [p.id, p.installed, p.enabled]),
+        [["figma@claude-plugins-official", true, true]],
+      );
+      assert.equal((await plugins(play, ["figma"]))[0].installed, false, "the other account is untouched");
+      assert.equal((await run(work, ["plugins", "disable", "figma@claude-plugins-official"])).code, 0);
+      assert.equal((await plugins(work, ["figma"]))[0].enabled, false);
+      assert.equal((await run(work, ["plugins", "uninstall", "figma@claude-plugins-official"])).code, 0);
+      assert.equal((await plugins(work, ["figma"]))[0].installed, false);
+
+      const consent = await run(work, ["plugins", "install", "needs-cmd@market"]);
+      assert.notEqual(consent.code, 0);
+      assert.match(consent.out, /install it in a terminal/);
+      assert.notEqual((await run(work, ["plugins", "install", "../x"])).code, 0);
+      assert.notEqual((await run(work, ["plugins", "frobnicate", "figma"])).code, 0);
+      assert.notEqual((await run(work, ["plugins", "install", "figma", "--scope", "everywhere"])).code, 0);
+    } finally {
+      registry.close();
+    }
   });
 
   test("orch account reports a profile's login and logs it in; the token never comes back", () => {
@@ -1412,6 +1562,98 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     const bad = orch(off, ["run", "bad", "--commands", "--command-timeout", "0"]);
     assert.notEqual(bad.code, 0);
     assert.match(bad.out, /--command-timeout must be/);
+  });
+
+  test("--auto-commands: Agent M allows a low-risk command of the project's tools by itself, and its check's cost counts", () => {
+    const dir = repo();
+    const r = orch(dir, ["run", "tests", "--max-rounds", "1", "--auto-commands"], { FAKE_COMMAND: "be=npm test", FAKE_COST: "0.01" });
+    assert.equal(r.code, 0, r.out);
+    const wait = r.last("command_wait");
+    assert.equal(wait.checking, true);
+    assert.equal(wait.autoMode, true);
+    const review = r.last("command_review");
+    assert.deepEqual(
+      { id: review.id, summary: review.summary, risk: review.risk, auto: review.auto, autoMode: review.autoMode, cost: review.cost },
+      { id: wait.id, summary: "Runs npm test.", risk: "low", auto: true, autoMode: true, cost: 0.01 },
+    );
+    assert.equal(review.manual, undefined);
+    assert.equal(r.last("command_decided").decision, "auto");
+    assert.ok(r.calls.some((c) => /command-review model=haiku strict=true cmd=npm test/.test(c)));
+    assert.ok(r.calls.some((c) => /be: command=npm test behavior=allow/.test(c)));
+    const cfg = join(dir, ".orchestrator", "config.json");
+    assert.ok(!existsSync(cfg) || JSON.parse(readFileSync(cfg, "utf8")).allow === undefined, "nothing is always-allowed");
+    // Auto mode decides through the check, so it cannot go without one.
+    const bad = orch(repo(), ["run", "tests", "--max-rounds", "1", "--auto-commands", "--no-command-review"]);
+    assert.notEqual(bad.code, 0);
+    assert.match(bad.out, /--auto-commands needs Agent M's check/);
+  });
+
+  test("--auto-commands: an install, or a command the check rates higher, still waits for a human; plain --commands only explains", async () => {
+    const dir = repo();
+    const run = orchAsync(dir, ["run", "install", "--max-rounds", "1", "--auto-commands"], { FAKE_COMMAND: "be=npm install left-pad" });
+    const events = () =>
+      run
+        .output()
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith("@@ORCH@@ "))
+        .map((line) => JSON.parse(line.slice(9)));
+    const decide = (...args) => spawnSync(process.execPath, [TSX, ORCH, "decide", ...args], { cwd: dir, encoding: "utf8" });
+    try {
+      await until(() => events().some((e) => e.type === "command_review"));
+      const review = events().find((e) => e.type === "command_review");
+      assert.equal(review.risk, "low", "the fake rates everything low: the rule check alone keeps it");
+      assert.match(review.manual, /installs or changes packages/);
+      assert.equal(review.auto, undefined);
+      assert.equal(events().filter((e) => e.type === "command_decided").length, 0);
+      assert.equal(decide(review.id, "deny").status, 0);
+      const { code, out } = await run.done;
+      assert.equal(code, 0, out);
+      assert.equal(events().find((e) => e.type === "command_decided").decision, "deny");
+    } finally {
+      if (run.child.exitCode === null) run.child.kill();
+      await run.done;
+    }
+
+    const high = repo();
+    const h = orchAsync(high, ["run", "tests", "--max-rounds", "1", "--auto-commands"], { FAKE_COMMAND: "be=npm test", FAKE_COMMAND_RISK: "medium" });
+    const hEvents = () =>
+      h
+        .output()
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith("@@ORCH@@ "))
+        .map((line) => JSON.parse(line.slice(9)));
+    try {
+      await until(() => hEvents().some((e) => e.type === "command_review"));
+      const review = hEvents().find((e) => e.type === "command_review");
+      assert.equal(review.risk, "medium");
+      assert.equal(review.manual, undefined);
+      assert.equal(review.auto, undefined);
+      assert.equal(spawnSync(process.execPath, [TSX, ORCH, "decide", review.id, "allow"], { cwd: high, encoding: "utf8" }).status, 0);
+      const { code, out } = await h.done;
+      assert.equal(code, 0, out);
+      assert.equal(hEvents().find((e) => e.type === "command_decided").decision, "allow");
+    } finally {
+      if (h.child.exitCode === null) h.child.kill();
+      await h.done;
+    }
+
+    // Plain --commands: the check explains, never decides; an unreadable verdict leaves only the error.
+    const plain = repo();
+    const p = orch(plain, ["run", "tests", "--max-rounds", "1", "--commands", "--command-timeout", "0.05"], {
+      FAKE_COMMAND: "be=npm test",
+      FAKE_COMMAND_RISK: "bad",
+    });
+    assert.equal(p.code, 0, p.out);
+    assert.equal(p.last("command_wait").autoMode, undefined);
+    assert.ok(p.last("command_review").error);
+    assert.equal(p.last("command_decided").decision, "timeout");
+    const off = repo();
+    const o = orch(off, ["run", "tests", "--max-rounds", "1", "--commands", "--no-command-review", "--command-timeout", "0.02"], {
+      FAKE_COMMAND: "be=npm test",
+    });
+    assert.equal(o.code, 0, o.out);
+    assert.equal(o.ev("command_review").length, 0);
+    assert.equal(o.last("command_wait").checking, undefined);
   });
 
   test("--commands: prefix allows every command starting with the same two words, never a chained one", async () => {

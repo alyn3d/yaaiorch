@@ -724,6 +724,8 @@ const flags = (b: {
   ask?: boolean;
   /** Agent M: implementers may run shell commands a human approves (--commands). */
   commands?: boolean;
+  /** With commands: Agent M allows low-risk commands by itself (--auto-commands). */
+  autoCommands?: boolean;
   /** A GitHub label: loops pull new issues with it in (--intake github:LABEL). */
   intakeLabel?: string;
   /** Loops queue this many goals from the task list when the queue runs dry (--refill N; needs a loop budget). */
@@ -749,7 +751,7 @@ const flags = (b: {
   ...(b.pr ? ["--pr"] : []),
   ...(b.approvePlan ? ["--approve-plan"] : []),
   ...(b.ask === true ? ["--ask"] : b.ask === false ? ["--no-ask"] : []),
-  ...(b.commands === true ? ["--commands"] : b.commands === false ? ["--no-commands"] : []),
+  ...(b.commands === true ? [b.autoCommands === true ? "--auto-commands" : "--commands"] : b.commands === false ? ["--no-commands"] : []),
   ...(typeof b.intakeLabel === "string" && LABEL.test(b.intakeLabel) ? ["--intake", `github:${b.intakeLabel}`] : []),
   ...(typeof b.refill === "number" && Number.isInteger(b.refill) && b.refill > 0 && b.refill <= 10 ? ["--refill", String(b.refill)] : []),
   ...pluginFlags(b.plugins),
@@ -907,6 +909,98 @@ const orchOutput = (repo: string, args: string[], input?: string) =>
     );
     child.stdin?.end(input ?? "");
   });
+
+// ---------- MCP servers per Claude account (orch mcp; the Settings dialog) ----------
+/** Where `orch mcp` runs when no repo is picked: an empty folder, so no repo's .mcp.json or local servers show up. */
+const mcpHome = () => join(process.env.YAAIORCH_HOME || join(homedir(), ".yaaiorch"), "mcp");
+/** The folder for an MCP request: the repo's (it adds the repo's project and local servers), else mcpHome. */
+function mcpDir(repo: unknown): string {
+  if (repo === undefined || repo === null || repo === "") {
+    mkdirSync(mcpHome(), { recursive: true });
+    return mcpHome();
+  }
+  return mustGet(repo).repo;
+}
+/** `orch mcp list --json` per account and folder (slow: claude checks every server's health), cached for 10 minutes. */
+const mcpCache = new Map<string, { at: number; list: Promise<unknown> }>();
+const mcpKey = (profile: string | null, dir: string) => `${profile ?? ""}|${keyOf(dir)}`;
+function mcpList(dir: string, profile: string | null, fresh: boolean) {
+  const key = mcpKey(profile, dir);
+  const hit = mcpCache.get(key);
+  if (hit && !fresh && Date.now() - hit.at < 10 * 60_000) return hit.list;
+  const list = new Promise<unknown>((ok, fail) =>
+    execFile(
+      process.execPath,
+      [...ORCH_CMD, "mcp", "list", "--json"],
+      { cwd: dir, env: profileEnv(profile), encoding: "utf8", windowsHide: true, timeout: 180_000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        try {
+          ok(JSON.parse(stdout.split(/\r?\n/).find((l) => l.startsWith("{")) ?? ""));
+        } catch {
+          mcpCache.delete(key);
+          fail(new Error((stderr || err?.message || "could not list MCP servers").trim().split(/\r?\n/).pop()));
+        }
+      },
+    ),
+  );
+  mcpCache.set(key, { at: Date.now(), list });
+  return list;
+}
+/** Add, remove or sign in to a server of an account; its cached lists are dropped, since the change shows in every folder. */
+const mcpAction = (dir: string, profile: string | null, args: string[], input?: string) =>
+  new Promise<void>((ok, fail) => {
+    const child = execFile(
+      process.execPath,
+      [...ORCH_CMD, "mcp", ...args, "--json"],
+      // A sign-in window on Windows stays open until it is closed: do not wait for it.
+      { cwd: dir, env: profileEnv(profile), encoding: "utf8", windowsHide: true, timeout: 90_000 },
+      (err, _out, stderr) => {
+        for (const k of [...mcpCache.keys()]) if (k.startsWith(`${profile ?? ""}|`)) mcpCache.delete(k);
+        if (err) fail(new Error(stderr.trim().split(/\r?\n/).pop() || err.message));
+        else ok();
+      },
+    );
+    child.stdin?.end(input ?? "");
+  });
+
+/** `orch <args> --json` for an account, from `dir`; the last JSON line it prints. */
+const orchJson = (dir: string, profile: string | null, args: string[], timeout = 180_000) =>
+  new Promise<unknown>((ok, fail) =>
+    execFile(
+      process.execPath,
+      [...ORCH_CMD, ...args, "--json"],
+      { cwd: dir, env: profileEnv(profile), encoding: "utf8", windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        const line = stdout
+          .split(/\r?\n/)
+          .reverse()
+          .find((l) => /^[[{]/.test(l));
+        try {
+          if (err) throw err;
+          ok(JSON.parse(line ?? ""));
+        } catch {
+          fail(new Error((stderr || err?.message || "no answer").trim().split(/\r?\n/).pop()));
+        }
+      },
+    ),
+  );
+/** Searches, cached for 10 minutes: the MCP registry by words, and each account's plugin marketplaces by account and words. */
+const searchCache = new Map<string, { at: number; result: Promise<unknown> }>();
+function cachedSearch(key: string, run: () => Promise<unknown>) {
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.result;
+  const result = run();
+  result.catch(() => searchCache.delete(key));
+  searchCache.set(key, { at: Date.now(), result });
+  return result;
+}
+const searchWords = (raw: unknown) =>
+  typeof raw === "string"
+    ? raw
+        .replace(/[\r\n]+/g, " ")
+        .trim()
+        .slice(0, 100)
+    : "";
 
 /** Count money spent today toward an account's daily budget ("" the default one). */
 function addSpent(cost: number, key: string) {
@@ -1375,6 +1469,23 @@ http
         return json(200, { files: files.slice(0, MAX_MENTION_FILES) });
       }
       if (url.pathname === "/api/plugins") return json(200, await plugins(mustGet(url.searchParams.get("repo")), url.searchParams.has("fresh")));
+      if (url.pathname === "/api/mcp-search" && req.method === "GET") {
+        // The public MCP registry: words only, no account.
+        const q = searchWords(url.searchParams.get("q"));
+        if (!q) return json(400, { error: "nothing to search for" });
+        return json(200, await cachedSearch(`mcp|${q.toLowerCase()}`, () => orchJson(mcpDir(null), null, ["mcp", "search", q], 60_000)));
+      }
+      if (url.pathname === "/api/plugin-search" && req.method === "GET") {
+        // The account's marketplaces: each account has its own, and its own installed plugins.
+        const profile = profileParam(url.searchParams.get("profile"));
+        const q = searchWords(url.searchParams.get("q"));
+        return json(
+          200,
+          await cachedSearch(`plugin|${profile ?? ""}|${q.toLowerCase()}`, () => orchJson(mcpDir(null), profile, ["plugins", "search", ...(q ? [q] : [])])),
+        );
+      }
+      if (url.pathname === "/api/mcp" && req.method === "GET")
+        return json(200, await mcpList(mcpDir(url.searchParams.get("repo")), profileParam(url.searchParams.get("profile")), url.searchParams.has("fresh")));
       if (url.pathname === "/api/history" && req.method === "GET") {
         const s = mustGet(url.searchParams.get("repo"));
         const id = url.searchParams.get("id");
@@ -1559,6 +1670,39 @@ http
             200,
             list.map((a) => ({ ...a, pending: logins.has(a.id ?? "") })),
           );
+        }
+        if (url.pathname === "/api/mcp") {
+          // orch checks everything (orch-mcp.ts); the server only picks the account and the folder.
+          const profile = profileParam(b.profile);
+          const dir = mcpDir(b.repo);
+          if (b.action === "add") {
+            if (!b.server || typeof b.server !== "object") return json(400, { error: "no server to add" });
+            await mcpAction(dir, profile, ["add"], JSON.stringify(b.server));
+          } else if (b.action === "remove") {
+            if (typeof b.name !== "string") return json(400, { error: "no server name" });
+            const scope = b.scope === "user" || b.scope === "local" || b.scope === "project" ? ["--scope", b.scope] : [];
+            await mcpAction(dir, profile, ["remove", b.name, ...scope]);
+          } else if (b.action === "login") {
+            if (typeof b.name !== "string") return json(400, { error: "no server name" });
+            // Opens a terminal; on Windows the call returns once that window closes, so only wait for it to start.
+            const login = mcpAction(dir, profile, ["login", b.name]);
+            login.catch(() => {}); // a late failure (the window closed) is not this request's
+            await Promise.race([login, new Promise((r) => setTimeout(r, 3000))]);
+          } else return json(400, { error: "action must be add, remove or login" });
+          return json(200, { ok: true });
+        }
+        if (url.pathname === "/api/plugin-action") {
+          const profile = profileParam(b.profile);
+          if (!["install", "uninstall", "enable", "disable"].includes(b.action))
+            return json(400, { error: "action must be install, uninstall, enable or disable" });
+          if (typeof b.id !== "string") return json(400, { error: "no plugin id" });
+          const scope = b.scope === "user" || b.scope === "project" || b.scope === "local" ? ["--scope", b.scope] : [];
+          // A project or local install belongs to a repo; a user one to the account.
+          await orchJson(mcpDir(scope.length && b.scope !== "user" ? b.repo : null), profile, ["plugins", b.action, b.id, ...scope]);
+          for (const k of [...searchCache.keys()]) if (k.startsWith(`plugin|${profile ?? ""}|`)) searchCache.delete(k);
+          for (const k of [...mcpCache.keys()]) if (k.startsWith(`${profile ?? ""}|`)) mcpCache.delete(k); // a plugin brings servers
+          pluginCache.clear();
+          return json(200, { ok: true });
         }
         if (url.pathname === "/api/profile-login") {
           const id = b.profile ?? null;
@@ -1888,6 +2032,9 @@ http
           return json(200, { ok: true });
         }
       }
+      // An API path nothing answered: never the UI's page (a UI newer than this server would read HTML as JSON).
+      if (url.pathname.startsWith("/api/"))
+        return json(404, { error: `this server has no ${url.pathname}: restart the app (or the server) to load the new version` });
       // static (built UI)
       let file = join(DIST, url.pathname === "/" ? "index.html" : url.pathname);
       if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) file = join(DIST, "index.html");

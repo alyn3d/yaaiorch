@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import type { OrchEvent as WireEvent } from "../../orch-events";
+import type { McpFound, McpServer, PluginFound } from "../../orch-mcp";
 
 /** `note`: why a pending goal is waiting, e.g. "usage limit: retrying after …". */
 export type Item = {
@@ -127,6 +128,20 @@ export type RemoteStatus = {
 export type Power = "max" | "heavy" | "balanced" | "economy" | "hybrid" | "local";
 /** One of the user's Claude Code plugins (`orch plugins --json --details`). `enabled`: on in Claude Code itself. */
 export type Plugin = { id: string; name: string; scope: string; enabled: boolean; tokens?: number };
+export type { McpFound, McpServer, PluginFound };
+/** `orch mcp list --json`: an account's servers as seen from a folder (a repo, or none). */
+export type McpList = { configDir: string; repo: string; servers: McpServer[] };
+/** What the Settings dialog sends to add a server (checked again by orch: `mcpAddSpec`). */
+export type McpAdd = {
+  name: string;
+  scope: "user" | "local" | "project";
+  transport: "stdio" | "http" | "sse";
+  command?: string;
+  args?: string[];
+  url?: string;
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+};
 export type RosterEntry = { name: string; description: string; source: "builtin" | "user" | "project"; content: string };
 export type RosterSkill = { name: string; description: string; source: "user" | "project" };
 /** `disabled`: what this repo turned off (config skills.disable / agents.disable). */
@@ -297,5 +312,9 @@ export type AgentCommand = {
   noAlways?: boolean;
   /** The words "Always allow <prefix> ..." would cover (e.g. "npm install"); absent when no prefix rule is offered. */
   prefix?: string;
+  /** Agent M's check is on its way (`command_review`). */
+  checking?: boolean;
+  /** Agent M's check: what the command does and its risk; `manual`: why --auto-commands leaves it to you; `auto`: it allowed it. */
+  review?: { summary?: string; risk?: "low" | "medium" | "high"; reason?: string; manual?: string; auto?: boolean; error?: string };
   decision?: string;
 };

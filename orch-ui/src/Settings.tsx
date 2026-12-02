@@ -83,6 +83,8 @@ export type RunSettings = {
   ask: boolean;
   /** Agent M: implementers may run shell commands once you allow each one (--commands). */
   commands: boolean;
+  /** Agent M allows low-risk commands by itself (--auto-commands). */
+  autoCommands: boolean;
   plugins: PluginSettings;
 };
 
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: RunSettings = {
   approvePlan: false,
   ask: false,
   commands: false,
+  autoCommands: false,
   plugins: DEFAULT_PLUGINS,
 };
 
@@ -138,32 +141,60 @@ const isPower = (value: unknown): value is Power => POWERS.includes(value);
 const isRefill = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10;
 const isBudget = (value: unknown): value is string => typeof value === "string" && (value === "" || Number.isFinite(Number(value)));
 
+/** A saved settings object over `base`; `invalid` when a known field had to be reset. */
+function parseSettings(s: unknown, base: RunSettings): { settings: RunSettings; invalid: boolean } {
+  if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("Invalid settings");
+  const o = s as Partial<RunSettings>;
+  const invalid =
+    (o.power !== undefined && !isPower(o.power)) ||
+    (o.maxRounds !== undefined && (typeof o.maxRounds !== "number" || !Number.isFinite(o.maxRounds))) ||
+    (o.maxCost !== undefined && !isBudget(o.maxCost)) ||
+    (o.queueBudget !== undefined && !isBudget(o.queueBudget)) ||
+    (o.refill !== undefined && !isRefill(o.refill)) ||
+    (o.onLimit !== undefined && o.onLimit !== "wait" && o.onLimit !== "stop");
+  return {
+    settings: {
+      ...base,
+      ...o,
+      power: isPower(o.power) ? o.power : base.power,
+      maxRounds: typeof o.maxRounds === "number" && Number.isFinite(o.maxRounds) ? o.maxRounds : base.maxRounds,
+      maxCost: isBudget(o.maxCost) ? o.maxCost : base.maxCost,
+      queueBudget: isBudget(o.queueBudget) ? o.queueBudget : base.queueBudget,
+      refill: isRefill(o.refill) ? o.refill : base.refill,
+      onLimit: o.onLimit === "wait" || o.onLimit === "stop" ? o.onLimit : base.onLimit,
+      models: { ...base.models, ...o.models },
+      plugins: { ...base.plugins, ...o.plugins },
+    },
+    invalid,
+  };
+}
+
+/** What a repo without saved settings starts with: Settings → New repos, else the built-in defaults. */
+const DEFAULTS_KEY = "yaaiorch.settings-defaults";
+export function loadDefaultSettings(): RunSettings {
+  try {
+    const saved = localStorage.getItem(DEFAULTS_KEY);
+    return saved ? parseSettings(JSON.parse(saved), DEFAULT_SETTINGS).settings : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+export function saveDefaultSettings(settings: RunSettings | null): string | undefined {
+  try {
+    if (settings) localStorage.setItem(DEFAULTS_KEY, JSON.stringify(settings));
+    else localStorage.removeItem(DEFAULTS_KEY);
+    return undefined;
+  } catch {
+    return "Could not save the defaults for new repos.";
+  }
+}
+
 export function loadRepoSettings(repo: string): { settings: RunSettings; error?: string } {
   try {
     const saved = localStorage.getItem(settingsKey(repo));
-    if (!saved) return { settings: DEFAULT_SETTINGS };
-    const s = JSON.parse(saved);
-    if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("Invalid settings");
-    const invalid =
-      (s.power !== undefined && !isPower(s.power)) ||
-      (s.maxRounds !== undefined && (typeof s.maxRounds !== "number" || !Number.isFinite(s.maxRounds))) ||
-      (s.maxCost !== undefined && !isBudget(s.maxCost)) ||
-      (s.queueBudget !== undefined && !isBudget(s.queueBudget)) ||
-      (s.refill !== undefined && !isRefill(s.refill));
-    return {
-      settings: {
-        ...DEFAULT_SETTINGS,
-        ...s,
-        power: isPower(s.power) ? s.power : DEFAULT_SETTINGS.power,
-        maxRounds: typeof s.maxRounds === "number" && Number.isFinite(s.maxRounds) ? s.maxRounds : DEFAULT_SETTINGS.maxRounds,
-        maxCost: isBudget(s.maxCost) ? s.maxCost : DEFAULT_SETTINGS.maxCost,
-        queueBudget: isBudget(s.queueBudget) ? s.queueBudget : DEFAULT_SETTINGS.queueBudget,
-        refill: isRefill(s.refill) ? s.refill : DEFAULT_SETTINGS.refill,
-        models: { ...DEFAULT_SETTINGS.models, ...s.models },
-        plugins: { ...DEFAULT_PLUGINS, ...s.plugins },
-      },
-      error: invalid ? "Some saved repo settings were invalid and were reset to defaults." : undefined,
-    };
+    if (!saved) return { settings: loadDefaultSettings() };
+    const { settings, invalid } = parseSettings(JSON.parse(saved), DEFAULT_SETTINGS);
+    return { settings, error: invalid ? "Some saved repo settings were invalid and were reset to defaults." : undefined };
   } catch {
     return { settings: DEFAULT_SETTINGS, error: "Could not read saved repo settings. Defaults are in use." };
   }
@@ -291,7 +322,8 @@ export function SettingsPanel({
   onChange,
   busy,
 }: {
-  repo: string;
+  /** null: the defaults for new repos (Settings → New repos), without the parts that belong to one repo. */
+  repo: string | null;
   power: Power;
   settings: RunSettings;
   onChange: (s: RunSettings) => void;
@@ -386,6 +418,14 @@ export function SettingsPanel({
             checked={settings.commands}
             onChange={(v) => onChange({ ...settings, commands: v })}
           />
+          <Option
+            name="Agent M allows safe commands"
+            hint={settings.commands ? "Low-risk commands run without asking you." : "Needs Commands via Agent M."}
+            title="Agent M (Haiku) checks each command. One it rates low risk runs without asking, if it is a single command of the project's own tools (tests, linters, build) that stays in the repo. Shells, interpreters, installs, downloads, deletions and system changes always wait for you."
+            checked={settings.commands && !!settings.autoCommands}
+            disabled={!settings.commands}
+            onChange={(v) => onChange({ ...settings, autoCommands: v })}
+          />
         </fieldset>
         <fieldset className="option-group">
           <legend>Git</legend>
@@ -429,9 +469,80 @@ export function SettingsPanel({
         </p>
         {error && <p className="error">{error}</p>}
       </details>
-      <BrowserSetup repo={repo} busy={busy} />
-      <AllowedCommands repo={repo} busy={busy} />
-      <PluginsPanel repo={repo} value={settings.plugins} onChange={(plugins) => onChange({ ...settings, plugins })} />
+      {repo !== null && (
+        <>
+          <BrowserSetup repo={repo} busy={busy} />
+          <AllowedCommands repo={repo} busy={busy} />
+          <PluginsPanel repo={repo} value={settings.plugins} onChange={(plugins) => onChange({ ...settings, plugins })} />
+        </>
+      )}
     </>
+  );
+}
+
+/**
+ * Settings → New repos: the run settings a repo starts with until it changes its own (kept in this browser or app, like
+ * each repo's). Repos that already have their own keep them.
+ */
+export function DefaultSettings() {
+  const [settings, setSettings] = useState(loadDefaultSettings);
+  const [error, setError] = useState<string | undefined>();
+  const [custom, setCustom] = useState(() => {
+    try {
+      return localStorage.getItem(DEFAULTS_KEY) !== null;
+    } catch {
+      return false;
+    }
+  });
+  const change = (next: RunSettings | null) => {
+    setSettings(next ?? DEFAULT_SETTINGS);
+    setError(saveDefaultSettings(next));
+    setCustom(next !== null);
+  };
+  return (
+    <div className="mcp-panel defaults-panel">
+      <p className="dialog-intro">
+        The run settings a repo <strong>starts with</strong>: one you open for the first time, or one whose settings you never changed. A repo that has its own
+        keeps them; change those on its page under Run settings.
+      </p>
+      <div className="composer-bar defaults-bar">
+        <div className="pick-field" title={tip("Power", "How strong (and costly) the models are. A stuck goal moves up a tier by itself.")}>
+          Power
+          <PickMenu label="Power" value={settings.power} options={POWER_OPTIONS} onPick={(v) => change({ ...settings, power: v as Power })} />
+        </div>
+        <label title={tip("Rounds", "The goal stops as failed after this many rounds; most goals pass in one or two.")}>
+          Rounds
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={settings.maxRounds}
+            onChange={(e) => change({ ...settings, maxRounds: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })}
+          />
+        </label>
+        <label title={tip("Max $", "A spending limit per goal (USD). Empty: no limit, only the daily budget and usage caps apply.")}>
+          Max $
+          <input
+            type="number"
+            min={0}
+            step={0.5}
+            placeholder="none"
+            value={settings.maxCost}
+            onChange={(e) => change({ ...settings, maxCost: e.target.value })}
+          />
+        </label>
+        <span className="spacer" />
+        <button
+          className="ghost"
+          disabled={!custom}
+          onClick={() => change(null)}
+          title={tip("Built-in defaults", "Forget these defaults and start new repos with YAAIORCH's own.")}
+        >
+          Use built-in defaults
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <SettingsPanel repo={null} power={settings.power} settings={settings} onChange={change} busy={false} />
+    </div>
   );
 }

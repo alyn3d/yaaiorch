@@ -240,6 +240,7 @@ export const RepoView = memo(function RepoView({
     approvePlan: settings.approvePlan,
     ask: settings.ask,
     commands: settings.commands,
+    autoCommands: settings.commands && settings.autoCommands,
     plugins: pluginOpts(settings.plugins),
   };
   const badSettings = !!models.error;
@@ -260,7 +261,7 @@ export const RepoView = memo(function RepoView({
     settings.review && "review lens",
     settings.approvePlan && "approve plans",
     settings.ask && "agent questions",
-    settings.commands && "commands via Agent M",
+    settings.commands && (settings.autoCommands ? "commands via Agent M, safe ones allowed" : "commands via Agent M"),
     (settings.branch || settings.pr) && (settings.pr ? "pull request" : "branch per goal"),
     settings.worktrees && "task worktrees",
   ].filter(Boolean) as string[];

@@ -62,7 +62,8 @@ goal ──► architect ──► foundation ──► build (parallel) ──�
   published: [November 2026](docs/evals/), 164 single-repo runs, no false passes.
 - **Least privilege.** The architect and QA run read-only; implementers can only edit, plus run the
   repo's check commands. With **Agent M** on, they can ask to run other commands, and each one waits
-  for you to allow it.
+  for you to allow it (or, if you choose, Agent M lets low-risk test and build commands through itself;
+  shells, installs and the network always wait for you).
 
 ## Requirements
 
@@ -121,27 +122,27 @@ orch run "Add a /health endpoint that returns {ok: true}, with a test" --power e
 
 Other commands:
 
-| command                                          | what it does                                                                        |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `orch run "<goal>"`                              | one goal, loops until QA passes or max rounds                                       |
-| `orch add "<goal>"` / `orch loop`                | queue goals and process them (`--until-empty` to stop when drained)                 |
-| `orch move ID up\|down`                          | reorder a pending goal among goals with the same priority                           |
-| `orch remove ID` / `orch restore ID`             | take a goal out of the queue (not a running one) / put a removed one back           |
-| `orch stop-after`                                | a running `loop` stops before its next goal (the current one finishes)              |
-| `orch status`                                    | show the queue                                                                      |
-| `orch history --json` / `orch history ID --json` | list recorded goal attempts / read one attempt's events                             |
-| `orch doctor`                                    | check node, claude login, git, a clean tree, leftover checkpoints                   |
-| `orch account [--login]`                         | who claude is logged in as (`CLAUDE_CONFIG_DIR` or `~/.claude`); open a login window |
-| `orch usage`                                     | a fresh 5-hour and weekly usage reading (free; older Claude Code: a Haiku call)     |
-| `orch rollback`                                  | undo the last unfinished goal (work kept on `orchestrator/discarded-*`)             |
-| `orch prune`                                     | delete old `orchestrator/*` branches                                                |
-| `orch init-git`                                  | make the folder a Git repository with a first commit (the app's **Initialize Git**) |
-| `orch continue SESSION`                          | a terminal in the repo resuming an agent's session (the app's **Continue in Claude Code**)|
-| `orch agents`                                    | list the agents and skills the architect can use                                    |
-| `orch learn`                                     | study the repo once (read-only) and write the project brief that later goals reuse  |
-| `orch local status\|check\|fit\|use`             | local models on Ollama: list, test tool calls, make a 32k copy, pick the repo's     |
-| `orch tasks`                                     | check the task list against the code (done, partial, open) and propose next goals    |
-| `orch plugins [--details]`                       | list your Claude Code plugins (with `--details`: context tokens each adds per call) |
+| command                                          | what it does                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `orch run "<goal>"`                              | one goal, loops until QA passes or max rounds                                              |
+| `orch add "<goal>"` / `orch loop`                | queue goals and process them (`--until-empty` to stop when drained)                        |
+| `orch move ID up\|down`                          | reorder a pending goal among goals with the same priority                                  |
+| `orch remove ID` / `orch restore ID`             | take a goal out of the queue (not a running one) / put a removed one back                  |
+| `orch stop-after`                                | a running `loop` stops before its next goal (the current one finishes)                     |
+| `orch status`                                    | show the queue                                                                             |
+| `orch history --json` / `orch history ID --json` | list recorded goal attempts / read one attempt's events                                    |
+| `orch doctor`                                    | check node, claude login, git, a clean tree, leftover checkpoints                          |
+| `orch account [--login]`                         | who claude is logged in as (`CLAUDE_CONFIG_DIR` or `~/.claude`); open a login window       |
+| `orch usage`                                     | a fresh 5-hour and weekly usage reading (free; older Claude Code: a Haiku call)            |
+| `orch rollback`                                  | undo the last unfinished goal (work kept on `orchestrator/discarded-*`)                    |
+| `orch prune`                                     | delete old `orchestrator/*` branches                                                       |
+| `orch init-git`                                  | make the folder a Git repository with a first commit (the app's **Initialize Git**)        |
+| `orch continue SESSION`                          | a terminal in the repo resuming an agent's session (the app's **Continue in Claude Code**) |
+| `orch agents`                                    | list the agents and skills the architect can use                                           |
+| `orch learn`                                     | study the repo once (read-only) and write the project brief that later goals reuse         |
+| `orch local status\|check\|fit\|use`             | local models on Ollama: list, test tool calls, make a 32k copy, pick the repo's            |
+| `orch tasks`                                     | check the task list against the code (done, partial, open) and propose next goals          |
+| `orch plugins [--details]`                       | list your Claude Code plugins (with `--details`: context tokens each adds per call)        |
 
 Options: `--power economy|balanced|heavy|max|hybrid|local` (heavy; `hybrid` and `local` run agents on a model on your computer, see [Local models](#local-models-ollama)), `--model architect=opus,impl=haiku,be=sonnet` (override models per role or per agent), `--on-limit wait|stop` (what to do at the Claude usage limit; default wait for the reset and continue), `--keep-awake` (keep the computer from sleeping while it works), `--usage-cap 5h=80,week=90` (pause before reaching the limit: at that percentage of the 5-hour or weekly window), `--plugins off` / `--disable-plugins ID,ID` / `--no-hooks` (run agents without your Claude Code plugins or hooks), `--no-brief` (do not keep a project brief), `--no-resume` (fix rounds start every implementer cold), `--approve-plan` (wait for you to build, edit or send back each plan), `--intake github:LABEL,backlog:FILE` (a loop pulls goals from GitHub issues or a backlog file), `--refill N` (a loop queues the task list's next N goals whenever it runs dry; needs `--max-cost-total`), `--branch` (each goal on its own `orch/<id>-<slug>` branch; yours never changes), `--worktrees` (isolate parallel build tasks in Git worktrees), `--pr` (push a passed goal's branch and open a pull request with `gh`), `--strict-files` (a file changed outside the plan fails the round), `--max-cost-total USD` (budget for a whole `loop` run), `--no-notes` (do not keep lessons between goals), `--critic` (review each plan before building), `--diff-critic` (also review each round's change against the goal), `--review` / `--reviewers A,B` (review each change for bugs and security, optionally with your own agents), `--no-fast` (start with the full loop; by default one agent tries the goal first and the full loop runs only if that fails, see the [evals](docs/evals/2026-11-18.md)), `--max-rounds N` (5), `--max-cost USD`,
 `--agent-timeout MIN` (30), `--dry-run` (plan only). Run `orch` without arguments for the full usage.
@@ -176,7 +177,7 @@ tasks, the observed duration ends when the UI detected the stop or at the last e
 
 Both the browser UI and the desktop app work on several repos in parallel: each repo has an entry in the
 sidebar (a coloured avatar with a status dot: running, waiting, failed, done) and a page of its own, with its own
-goal, queue, settings and log. **Parallel runs** (the settings button in the sidebar's footer) limits how many repos
+goal, queue, settings and log. **Parallel runs** (in **Settings**, the button in the sidebar's footer) limits how many repos
 run at the same time (default 2); further starts wait for a free slot. With two or more repos open, **Overview** in
 the sidebar lists them all: what each is doing
 (planning, building, verifying), its goal, round, tasks, cost and queue, with Open and Stop. One run per repo at a time. Repos on the same Claude account draw on the same usage limit, so
@@ -193,13 +194,13 @@ not mean the PR is approved or merged. Select a card to open its repo.
 
 - **Usage limit, per account.** When a repo hits the Claude usage limit, a banner shows the reset time and
   new runs on the same Claude account wait until then (running ones wait on their own). **Try now** starts them early.
-- **Daily $** sets a spending cap per day for all repos on the default account together (a profile has its own). Each run's max cost is capped to what
+- **Daily $** (**Settings → Limits**, or **Limits** in the sidebar's footer) sets a spending cap per day for all repos on the default account together (each profile has its own, on the same page). Each run's max cost is capped to what
   is left; when it is used up, new runs wait for the next day and a queue stops before its next goal.
   Today's spend is shown next to it and kept across restarts. Runs that start at the same time can
   overshoot the cap by up to one run's cost.
 - **Usage %.** The sidebar's footer shows how much of your Claude subscription's **5-hour** and **weekly** limits
   is used, as bars (read from each agent call and remembered across restarts; the refresh button beside them, or
-  `orch usage`, gets a fresh reading from Claude Code's own `/usage`, free; on an older Claude Code, one tiny Haiku call). Under **Limits** you can set **Pause at 5h usage**
+  `orch usage`, gets a fresh reading from Claude Code's own `/usage`, free; on an older Claude Code, one tiny Haiku call). Under **Settings → Limits** you can set **Pause at 5h usage**
   and **Pause at week usage**:
   at that point new runs wait and running goals pause before their next agent call until the window
   resets (or stop, with the usage-limit setting on **Stop**). This keeps headroom for your own Claude use.
@@ -215,9 +216,19 @@ login, settings, plugins, MCP servers and agents. **Log in** opens a terminal wi
 `claude auth login` for that folder; the page shows who each account is logged in as once you finish there.
 Pick a repo's account in its header (**Claude**); its runs, checks and Agent M's command approvals then use that
 login. Usage limits, usage caps and daily budgets apply per account, so a limit on the work account does not hold
-your own repos; give a profile its own **Daily $** on the Accounts page. Agent M's chat has an account picker too.
+your own repos; give a profile its own **Daily $** on the Accounts page or in **Settings → Limits**. Agent M's chat has an account picker too.
 A group's two repos must use the same account. On the command line the same is `CLAUDE_CONFIG_DIR=<folder> orch …`,
 and `orch account [--login]` shows (or logs in) the account in use.
+
+**Settings → New repos** sets the run settings a repo starts with (power, rounds, max cost, reviews, Agent M,
+branches and pull requests, models) until it changes its own on its page.
+
+**Settings → MCP servers** lists an account's MCP servers (its own, a repo's, plugins' and its claude.ai
+connectors) with their status, adds and removes them, and signs in to one that needs it. **Search** finds servers in
+the official MCP registry and fills in the form for you to check (anyone can publish there). **Settings → Plugins**
+searches the account's plugin marketplaces and installs, switches and removes plugins. Both act on the account you
+pick, since each account has its own. On the command line: `orch mcp list|add|remove|login|search` and
+`orch plugins search|install|uninstall|enable|disable`.
 
 ### Local models (Ollama)
 
@@ -482,6 +493,15 @@ github:LABEL` (and **Loop (watch)** with a label) keeps pulling new issues in, a
   terminal: `orch decide <id> allow|deny|always`. Commands run on your machine without a sandbox: read each one.
   **Always-allowed commands** in a repo's run settings lists what was always allowed there, each with **Remove**
   (`orch allow`, `orch allow --remove RULE`).
+  Under each waiting command Agent M says in one sentence what it does and rates its risk (low, medium, high): a
+  Haiku call with no tools, about a cent or less per command, counted in the goal's cost (`--no-command-review` or
+  `"commandReview": false` turns it off; never on the `local` tier).
+- **Agent M allows safe commands** (optional, under **Commands via Agent M**, `--auto-commands`, or
+  `"commands": "auto"`): a command Agent M rates low risk runs without asking you, shown on its card as **allowed by
+  Agent M**. Only a single command of the project's own tools that stays in the repo can be allowed this way (`npm
+test`, `npm run build`, `tsc`, `cargo test`); a shell or interpreter, an install or package runner (`npm install`,
+  `npx`), the network, `rm`, `git`, a container or cloud tool, chained commands, redirects, and paths outside the
+  repo always wait for you, whatever the rating. With it on, you are notified only for commands left to you.
 - **Ask Agent M**: the same page has a chat for questions about your setup and open repos (which MCP servers are
   connected, why a run failed, what is left in the queues). Haiku answers from a status of your machine and repos and may
   read the repos' files, but never changes anything or runs commands. Opening the page gathers that status in the
@@ -517,7 +537,7 @@ github:LABEL` (and **Loop (watch)** with a label) keeps pulling new issues in, a
   and closing a laptop's lid or choosing Sleep still sleeps it. CLI: `--keep-awake` on `run`, `loop`,
   `new --start` and `group run`, or `"keepAwake": true` in config (`--no-keep-awake` turns it off). Windows,
   macOS (`caffeinate`) and Linux with systemd (`systemd-inhibit`); no admin rights needed.
-- **Remote access from your phone** (**Remote** in the sidebar, off by default). Turning it on starts a
+- **Remote access from your phone** (**Settings → Remote access**, or **Remote** in the sidebar; off by default). Turning it on starts a
   Cloudflare quick tunnel (no account; the app downloads Cloudflare's `cloudflared` the first time, about 50 MB,
   and checks its checksum) and shows its `https://….trycloudflare.com` address. **Show pairing QR code**, scan it
   with the phone, name the device and tap Pair, then **Allow** it on the PC. A new device can only watch (runs,
@@ -582,7 +602,9 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 YAAIORCH runs AI agents that **edit files and run commands in your repo**. Implementers run with
 Claude Code's `acceptEdits` permission mode plus an allow-list for your check commands; the architect
 and QA run in `default` mode with edit tools denied. With **Commands via Agent M** (`--commands`), implementers can
-also run any shell command you allow, on your machine and without a sandbox: read each one before you allow it. Run it on a repo you have committed or pushed,
+also run any shell command you allow, on your machine and without a sandbox: read each one before you allow it. With
+**Agent M allows safe commands** (`--auto-commands`), a model's low-risk rating lets a narrow set of commands run
+without you (see above); a test or build script the agent itself changed still runs then, as it does in orch's own checks. Run it on a repo you have committed or pushed,
 review the commits before you push them, and set `--max-cost`. Do not point it at a repo that holds
 secrets you would not show to the model.
 

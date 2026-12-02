@@ -13,6 +13,10 @@ import type {
   HistoryEntry,
   HistoryRecording,
   OrchEvent,
+  McpAdd,
+  McpFound,
+  McpList,
+  PluginFound,
   Plugin,
   Profile,
   RemoteStatus,
@@ -113,6 +117,26 @@ export interface Transport {
   localAction(repo: string, action: "use" | "check" | "fit", model: string): Promise<LocalResult>;
   /** The repo's Claude Code plugins with their token cost (slow; the browser server caches it). */
   plugins(repo: string, fresh?: boolean): Promise<Plugin[]>;
+  /** A Claude account's MCP servers (profile null: the default), as seen from a repo (or from no repo). Slow; cached. */
+  mcp(repo: string | null, profile: string | null, fresh?: boolean): Promise<McpList>;
+  /** Servers in the official MCP registry matching the words, each with how to add it (cached). */
+  mcpSearch(q: string): Promise<McpFound[]>;
+  /** Plugins in an account's marketplaces matching the words (empty: the most installed), installed ones first (cached). */
+  pluginSearch(profile: string | null, q: string): Promise<PluginFound[]>;
+  /** Install, uninstall, switch on or off a plugin of an account (user scope unless a repo's scope is given). */
+  pluginAction(a: {
+    profile: string | null;
+    action: "install" | "uninstall" | "enable" | "disable";
+    id: string;
+    scope?: "user" | "project" | "local";
+    repo?: string;
+  }): Promise<void>;
+  /** Add, remove or sign in to (a terminal on the PC) an account's MCP server. */
+  mcpAction(
+    a: { profile: string | null; repo: string | null } & (
+      { action: "add"; server: McpAdd } | { action: "remove"; name: string; scope?: string } | { action: "login"; name: string }
+    ),
+  ): Promise<void>;
   /** Agents and skills discovered for a repo. */
   agents(repo: string): Promise<AgentRoster>;
   /** The repo's files (tracked and new, not ignored), for @-mentions in the goal box. */
@@ -368,6 +392,27 @@ const web: Transport = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
     return r.json();
   },
+  async mcp(repo, profile, fresh) {
+    const q = new URLSearchParams();
+    if (repo) q.set("repo", repo);
+    if (profile) q.set("profile", profile);
+    if (fresh) q.set("fresh", "1");
+    const r = await api(`/api/mcp?${q}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+    return r.json();
+  },
+  mcpAction: (a) => post("mcp", a),
+  async mcpSearch(q) {
+    const r = await api(`/api/mcp-search?${new URLSearchParams({ q })}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+    return r.json();
+  },
+  async pluginSearch(profile, q) {
+    const r = await api(`/api/plugin-search?${new URLSearchParams({ q, ...(profile ? { profile } : {}) })}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+    return r.json();
+  },
+  pluginAction: (a) => post("plugin-action", a),
   async files(repo) {
     const r = await api(`/api/files?repo=${encodeURIComponent(repo)}`);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);

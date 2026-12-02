@@ -50,9 +50,18 @@ export function notificationFor(repo: string, goal: string | undefined, e: Ev): 
     case "question_wait":
       return { title: `${repo}: agent needs your input`, body: typeof e.agent === "string" ? `${e.agent} has a question.` : "An agent has a question." };
     case "command_wait":
+      // With --auto-commands Agent M checks it first: its command_review says whether you are needed.
+      if (e.autoMode === true) return null;
       return {
         title: `${repo}: Agent M needs your approval`,
         body: `${typeof e.agent === "string" ? e.agent : "An agent"} wants to run: ${typeof e.command === "string" ? e.command.slice(0, 200) : "a command"}`,
+      };
+    case "command_review":
+      // Only with --auto-commands (command_wait was quiet), and only when it is left to you.
+      if (e.autoMode !== true || e.auto === true) return null;
+      return {
+        title: `${repo}: Agent M needs your approval`,
+        body: typeof e.summary === "string" && e.summary ? `${e.summary}${typeof e.risk === "string" ? ` (${e.risk} risk)` : ""}` : "A command waits for you.",
       };
     case "waiting": {
       const until = typeof e.until === "number" ? new Date(e.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "later";

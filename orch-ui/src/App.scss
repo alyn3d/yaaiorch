@@ -100,6 +100,9 @@ pre,
 .failures,
 .failure-summary,
 .command-line,
+.mcp-name,
+.mcp-target,
+.mcp-desc,
 .contract,
 .task-report-body,
 .tasks-check ul {
@@ -683,7 +686,7 @@ button {
   }
 }
 .sidebar-foot {
-  position: relative; // the settings popover spans the footer
+  position: relative; // the usage panel (Limits) spans the footer
   border-top: 1px solid var(--border);
   padding: 12px;
   display: flex;
@@ -2156,21 +2159,19 @@ button {
 
 // ---------- sidebar: usage meters and the Limits panel ----------
 .limits {
-  position: relative;
-  summary {
-    list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  &:is(button) {
     cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    &::-webkit-details-marker {
-      display: none;
-    }
     &:hover {
       border-color: var(--border-2);
     }
@@ -2179,27 +2180,6 @@ button {
     margin-left: auto;
     color: var(--muted);
     font-size: 12px;
-  }
-  .limits-panel {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + 6px);
-    z-index: 20;
-    width: 300px;
-    background: var(--surface);
-    border: 1px solid var(--border-2);
-    border-radius: var(--radius-lg);
-    padding: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    box-shadow: var(--shadow);
-    label {
-      justify-content: space-between;
-    }
-    .muted {
-      font-size: 12px;
-    }
   }
 }
 .meter {
@@ -2414,11 +2394,6 @@ input.limit {
     inset: 0;
     z-index: 40;
     background: var(--overlay);
-  }
-  .sidebar-foot .limits-panel {
-    left: 0;
-    right: auto;
-    max-width: calc(min(320px, 86vw) - 24px);
   }
   .main {
     padding: 16px 16px 40px;
@@ -2778,15 +2753,7 @@ fieldset.contents {
 }
 
 // Remote access (RemoteAccess.tsx) and the phone's pairing page (Pair.tsx).
-.remote-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  .page-head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-  }
+.remote-settings {
   .card > .row {
     flex-wrap: wrap;
   }
@@ -3397,7 +3364,7 @@ details.card.output {
   }
 }
 
-// ---------- sidebar footer: status, settings popover, About ----------
+// ---------- sidebar footer: status, Settings, About ----------
 .foot-status {
   min-height: 28px;
   .awake-mark {
@@ -3417,27 +3384,272 @@ details.card.output {
     background: var(--surface-2);
   }
 }
-// The popover's panel is placed against the whole footer, not its small button.
-.popover {
-  position: static;
+// The Settings dialog (SettingsDialog.tsx): sections on the left, the section on the right.
+.dialog.settings-dialog {
+  width: min(960px, 100%);
+  .dialog-body {
+    padding: 0;
+    // The nav column's backdrop on the scrolling body (it does not scroll with the content), so the nav itself can stay
+    // in view while a long section scrolls.
+    background: linear-gradient(to right, var(--inset) 180px, var(--border) 180px, var(--border) 181px, transparent 181px);
+  }
 }
-.popover-panel {
-  position: absolute;
-  z-index: 20;
+.settings-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  min-height: 420px;
+}
+.settings-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-float);
+  padding: 14px 10px;
+  position: sticky;
+  top: 0;
+  align-self: start;
 }
-// Wider than the sidebar: it may reach over the page, so each hint fits beside its control.
-.foot-settings .popover-panel {
-  left: 10px;
-  width: 300px;
-  bottom: calc(100% - 6px);
+.settings-tab {
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+  &:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  &.is-active {
+    background: var(--surface-2);
+    color: var(--text);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+}
+// A narrow window: the sections become a row of tabs above the content.
+@media (max-width: 720px) {
+  .dialog.settings-dialog .dialog-body {
+    background: none;
+  }
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--inset);
+    z-index: 1;
+  }
+  .settings-tab {
+    width: auto;
+    flex: none;
+    white-space: nowrap;
+    &.is-active {
+      box-shadow: inset 0 -2px 0 var(--accent);
+    }
+  }
+}
+.settings-content {
+  min-width: 0;
+  padding: 18px 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.settings-general {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+// The MCP servers section (McpServers.tsx).
+.mcp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mcp-toolbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  .spacer {
+    flex: 1;
+  }
+  > .field {
+    min-width: 160px;
+  }
+}
+.mcp-group {
+  gap: 6px;
+}
+.mcp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--inset);
+  border: 1px solid var(--border);
+}
+.mcp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  .row {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+}
+.mcp-transport,
+.mcp-keys {
+  font-size: 12px;
+}
+.mcp-target {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.mcp-add {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+  > .row {
+    gap: 12px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}
+.mcp-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  .row {
+    gap: 6px;
+    width: 100%;
+    input {
+      flex: 1;
+    }
+  }
+}
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+// Settings → Limits (LimitsSettings.tsx) and New repos (DefaultSettings in Settings.tsx).
+.limits-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.limits-account {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--inset);
+  border: 1px solid var(--border);
+}
+.limit-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  input.limit {
+    width: 90px;
+  }
+}
+.limits-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+.limits-readings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+.defaults-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  > label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  input[type="number"] {
+    width: 80px;
+  }
+}
+// Searching the MCP registry (McpServers.tsx) and an account's plugin marketplaces (PluginStore.tsx).
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  &.grow {
+    flex: 1;
+    min-width: 240px;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+.mcp-search {
+  gap: 10px;
+}
+.mcp-search-note {
+  font-size: 12px;
+  margin: 0;
+}
+.mcp-found {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.mcp-desc {
+  font-size: 12.5px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.plugin-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 360px;
+  .muted {
+    font-size: 12px;
+  }
 }
 .setting-row {
   display: flex;
@@ -3509,11 +3721,6 @@ details.card.output {
 }
 .more-menu .menu {
   transform-origin: top right;
-}
-.popover-panel,
-.limits-panel {
-  transform-origin: bottom center;
-  animation: pop-up 0.14s var(--ease-out);
 }
 // Unfolded sections ease their content in.
 :is(.disclosure, .models, .intake-box, .run-history, details.card.output)[open] > :not(summary) {
