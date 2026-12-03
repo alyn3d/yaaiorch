@@ -3,10 +3,12 @@
 
 // Desktop notifications: the Tauri notification plugin in the desktop app, the browser's Notification API in
 // browser mode. Off until the user turns them on (the browser asks for permission then).
-import type { PluginListener } from "@tauri-apps/api/core";
+import { invoke, type PluginListener } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, onAction, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { isTauri } from "./transport";
+import { installKind } from "./installKind";
 
 const KEY = "yaaiorch.notify";
 
@@ -60,20 +62,28 @@ async function bringToFront() {
 export function onNotificationClick(cb: (t: NotifyTarget) => void): () => void {
   onClick = cb;
   let listener: PluginListener | undefined;
+  let storeListener: UnlistenFn | undefined;
   let gone = false;
-  if (isTauri)
-    void onAction((e) => {
-      void bringToFront().catch(() => {});
-      const extra = e.notification?.extra;
-      if (isTarget(extra)) onClick?.(extra);
-    }).then(
+  const clicked = (extra: unknown) => {
+    void bringToFront().catch(() => {});
+    if (isTarget(extra)) onClick?.(extra);
+  };
+  if (isTauri) {
+    void onAction((e) => clicked(e.notification?.extra)).then(
       (l) => (gone ? void l.unregister() : (listener = l)),
       () => {},
     );
+    // A Store install's toasts come from the shell (store_notify), which reports a click as this event.
+    void listen("store-notification-action", (e) => clicked(e.payload)).then(
+      (u) => (gone ? u() : (storeListener = u)),
+      () => {},
+    );
+  }
   return () => {
     gone = true;
     if (onClick === cb) onClick = null;
     void listener?.unregister();
+    storeListener?.();
   };
 }
 
@@ -82,7 +92,9 @@ export async function notify(n: { title: string; body: string }, target?: Notify
   if (!notifyOn() || (!document.hidden && document.hasFocus())) return;
   try {
     if (!(await permitted(false))) return;
-    if (isTauri) sendNotification({ ...n, ...(target ? { extra: target } : {}) });
+    // Windows drops a Store install's toasts sent under the plugin's app ID, so the shell sends those under the package's.
+    if (isTauri && (await installKind()) === "store") await invoke("store_notify", { title: n.title, body: n.body, extra: target ?? null });
+    else if (isTauri) sendNotification({ ...n, ...(target ? { extra: target } : {}) });
     else {
       const shown = new Notification(n.title, { body: n.body, icon: "/logo-64.png" });
       shown.onclick = () => {
