@@ -242,6 +242,85 @@ fn server_info(state: State<ServerState>) -> Result<Value, String> {
     }
 }
 
+/// Whether this process runs from an MSIX package, that is a Microsoft Store install: it then has a package identity.
+#[cfg(windows)]
+fn is_packaged() -> bool {
+    use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut len: u32 = 0;
+    // With no buffer, a packaged process answers ERROR_INSUFFICIENT_BUFFER; any other process APPMODEL_ERROR_NO_PACKAGE.
+    let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+    rc != APPMODEL_ERROR_NO_PACKAGE
+}
+
+#[cfg(not(windows))]
+fn is_packaged() -> bool {
+    false
+}
+
+/// The package's app ID (`<family name>!YAAIORCH`) in a Store install, else None. Windows drops a toast a packaged app
+/// sends under any other ID, such as the identifier the notification plugin always uses (which a setup install
+/// registers through its Start menu shortcut).
+#[cfg(windows)]
+fn package_aumid() -> Option<String> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentApplicationUserModelId;
+    let mut len: u32 = 0;
+    // The first call only reports the length (APPMODEL_ERROR_NO_APPLICATION outside a package).
+    unsafe { GetCurrentApplicationUserModelId(&mut len, std::ptr::null_mut()) };
+    if len == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; len as usize];
+    if unsafe { GetCurrentApplicationUserModelId(&mut len, buf.as_mut_ptr()) } != ERROR_SUCCESS {
+        return None;
+    }
+    let id = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]);
+    (!id.is_empty()).then_some(id)
+}
+
+#[cfg(not(windows))]
+fn package_aumid() -> Option<String> {
+    None
+}
+
+/// A notification from a Store install, under the package's own app ID (see `package_aumid`). A click on it emits
+/// `store-notification-action` with `extra`, which the UI handles like the notification plugin's action. A setup
+/// install uses the plugin instead.
+#[tauri::command]
+fn store_notify(app: AppHandle, title: String, body: String, extra: Option<Value>) -> Result<(), String> {
+    let aumid = package_aumid().ok_or("not a Microsoft Store install")?;
+    #[cfg(windows)]
+    {
+        use tauri::Emitter;
+        tauri_winrt_notification::Toast::new(&aumid)
+            .title(&title)
+            .text1(&body)
+            .on_activated(move |_| {
+                let _ = app.emit("store-notification-action", extra.clone());
+                Ok(())
+            })
+            .show()
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, title, body, extra, aumid);
+        Err("not a Microsoft Store install".into())
+    }
+}
+
+/// `"store"` for a Microsoft Store install, else `"direct"`. Store apps must not update themselves (the Store does),
+/// so the UI skips the updater for `"store"`.
+#[tauri::command]
+fn install_kind() -> &'static str {
+    if is_packaged() {
+        "store"
+    } else {
+        "direct"
+    }
+}
+
 fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
@@ -387,7 +466,7 @@ fn main() {
             tray(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![server_info])
+        .invoke_handler(tauri::generate_handler![server_info, install_kind, store_notify])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
@@ -411,6 +490,13 @@ fn main() {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn not_packaged_in_tests() {
+        assert!(!is_packaged(), "cargo test never runs from an MSIX package");
+        assert_eq!(install_kind(), "direct");
+        assert_eq!(package_aumid(), None, "no package, so no package app ID for toasts");
+    }
 
     #[test]
     fn ready_line() {

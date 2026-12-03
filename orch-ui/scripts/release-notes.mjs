@@ -14,8 +14,9 @@ export const FOOTER = [
   "**Requirements:** [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) installed and logged in, and git. " +
     "The desktop app brings its own Node.js; the CLI bundle (`yaaiorch-cli-*.mjs`) needs Node.js 20+.",
   "",
-  "**Install without warnings:** `irm https://yaaiorch.dev/install.ps1 | iex` (Windows PowerShell) or " +
-    "`curl -fsSL https://yaaiorch.dev/install.sh | sh` (macOS, Linux). " +
+  "**Install without warnings:** Windows from the [Microsoft Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4) " +
+    "(or `irm https://yaaiorch.dev/install.ps1 | iex` in PowerShell); macOS and Linux with " +
+    "`curl -fsSL https://yaaiorch.dev/install.sh | sh`. " +
     "The installers below are not code-signed, so opened from a browser download, Windows SmartScreen and macOS Gatekeeper warn on first launch. " +
     "Installed apps update themselves.",
 ].join("\n");

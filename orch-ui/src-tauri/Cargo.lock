@@ -5458,6 +5458,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tauri-winrt-notification",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
