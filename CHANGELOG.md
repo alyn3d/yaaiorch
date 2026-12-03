@@ -5,6 +5,10 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Added
+
+- Skills from Claude Code plugins: the architect now sees the skills of the account's enabled plugins (as `plugin:skill`, the way Claude Code names them) and can hand them to tasks. A plugin the run turns off (`--plugins off`, `--disable-plugins`) brings none. The Agents page lists them as "Skill from Plugin", with a tooltip naming the plugin to turn off in Run settings; they go on and off with their plugin, not per repo.
+
 ### Fixed
 
 - Agent M: an allowed command could be shown again as waiting and then reported as cancelled, when the run looked at it between `orch permit` writing its outcome and removing the request.

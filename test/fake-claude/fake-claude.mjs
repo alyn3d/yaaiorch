@@ -124,7 +124,7 @@ if (args[0] === "auth") {
 // `plugin list --json` and `plugin details <id>`: two enabled plugins and a disabled one. `plugin list --available
 // --json` adds three marketplace plugins; `plugin install|uninstall|enable|disable ID` change the account's plugins,
 // kept in <CLAUDE_CONFIG_DIR>/.fake-plugins.json. "needs-cmd@market" declares a command to run, so it is refused
-// without -y, as the real CLI does.
+// without -y, as the real CLI does. FAKE_PLUGIN_ROOT gives each plugin an installPath, <root>/<name>.
 if (args[0] === "plugin") {
   const dir = process.env.CLAUDE_CONFIG_DIR;
   const state = dir ? join(dir, ".fake-plugins.json") : null;
@@ -159,8 +159,10 @@ if (args[0] === "plugin") {
   const at = plugins.findIndex((p) => p.id === id);
   if (args[1] === "list" && args.includes("--available"))
     console.log(JSON.stringify({ installed: plugins, available: market.filter((m) => !plugins.some((p) => p.id === m.pluginId)) }));
-  else if (args[1] === "list") console.log(JSON.stringify(plugins));
-  else if (args[1] === "details") console.log(`${args[2]}\n\nProjected token cost\n  Always-on:   ~1,234 tok   added to every session`);
+  else if (args[1] === "list") {
+    const root = process.env.FAKE_PLUGIN_ROOT;
+    console.log(JSON.stringify(root ? plugins.map((p) => ({ ...p, installPath: join(root, p.id.split("@")[0]) })) : plugins));
+  } else if (args[1] === "details") console.log(`${args[2]}\n\nProjected token cost\n  Always-on:   ~1,234 tok   added to every session`);
   else if (args[1] === "install") {
     fakeLog(`plugin install ${id} configdir=${dir ?? ""}`);
     if (id === "needs-cmd@market" && !args.includes("-y")) {
