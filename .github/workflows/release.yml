@@ -53,7 +53,8 @@ jobs:
           if [ -z "$id" ]; then
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="YAAIORCH $TAG" -F draft=true --jq .id)
           fi
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F body=@"$RUNNER_TEMP/notes.md" --silent
+          # tag_name again: a draft PATCHed without it turns into "untagged-…" and no step finds it by tag.
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f tag_name="$TAG" -F body=@"$RUNNER_TEMP/notes.md" --silent
           echo "Draft release id: $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
