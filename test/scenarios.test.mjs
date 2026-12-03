@@ -367,7 +367,8 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     // Sign in: a terminal on that account; claude.ai connectors are connected on claude.ai.
     const login = mcp(work, ["login", "auth-local"]);
     assert.equal(login.code, 0, login.out);
-    assert.match(login.out, /mcp login auth-local/);
+    // Linux quotes each argument ('mcp' 'login' 'auth-local'); Windows and macOS print a plain command line.
+    assert.match(login.out, /\bmcp\W+login\W+auth-local\b/);
     const connector = mcp(work, ["login", "claude.ai Gmail"]);
     assert.notEqual(connector.code, 0);
     assert.match(connector.out, /claude\.ai's settings/);
