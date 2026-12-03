@@ -168,6 +168,23 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }} --config src-tauri/tauri.updater.conf.json
 
+      # The Microsoft Store package, from the same build. A workflow artifact, never a release asset: it is unsigned
+      # until the Store signs it, so nobody could install it from the releases page. Upload it in Partner Center by
+      # hand (CONTRIBUTING.md, Releasing): no Store credentials live in this repo.
+      - name: Package for the Microsoft Store
+        if: matrix.platform == 'windows-latest'
+        working-directory: orch-ui
+        shell: pwsh
+        run: ./scripts/pack-msix.ps1 -Source src-tauri/target/release -Out "$env:RUNNER_TEMP/msix"
+
+      - name: Keep the Store package
+        if: matrix.platform == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-msix
+          path: ${{ runner.temp }}/msix/*.msix
+          if-no-files-found: error
+
   cli-bundle:
     name: CLI bundle and checksums
     needs: desktop
