@@ -1,0 +1,117 @@
+<!doctype html>
+<!-- Copyright (C) 2026 alyn3d and contributors. SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0d14" />
+    <title>Privacy policy — YAAIORCH</title>
+    <link rel="icon" href="assets/logo-256.png" />
+    <link rel="canonical" href="https://yaaiorch.dev/privacy.html" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0d14;
+        --text: #e6e8ef;
+        --muted: #9aa1b4;
+        --accent: #8ab4ff;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 48px 24px 80px;
+      }
+      h1 {
+        font-size: 2rem;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 1.2rem;
+        margin: 36px 0 8px;
+      }
+      p,
+      li {
+        color: var(--text);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+        font-size: 0.92em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="/">← YAAIORCH</a></p>
+      <h1>Privacy policy</h1>
+      <p class="muted">Last updated: December 3, 2026</p>
+
+      <p>
+        YAAIORCH is an open-source desktop app and command-line tool that runs AI coding agents on your own computer. It has no accounts, no
+        analytics, no advertising and no telemetry: the developer receives no data about you or how you use it.
+      </p>
+
+      <h2>What stays on your computer</h2>
+      <p>
+        Your settings, the list of projects you open, run history, usage readings and spending totals are stored only on your computer (in your user
+        profile and in each project's <code>.orchestrator</code> folder). Uninstalling the app and deleting those folders removes them.
+      </p>
+
+      <h2>What leaves your computer, and only when you use it</h2>
+      <ul>
+        <li>
+          <strong>AI agents.</strong> YAAIORCH runs the Claude Code tool you installed and logged in to. Your goals and the project files the agents
+          read are sent to Anthropic by Claude Code, under your own Claude account and
+          <a href="https://www.anthropic.com/legal/privacy">Anthropic's privacy policy</a>. If you choose a local model (Ollama), that work stays on
+          your computer.
+        </li>
+        <li>
+          <strong>Git and GitHub.</strong> If you turn on branches, pull requests or issue intake, the app uses your own <code>git</code> and
+          <code>gh</code> tools to talk to the remote you configured, under your own credentials.
+        </li>
+        <li>
+          <strong>MCP server and plugin search.</strong> A search you type is sent to the public
+          <a href="https://registry.modelcontextprotocol.io">MCP registry</a> or through Claude Code's plugin marketplaces.
+        </li>
+        <li>
+          <strong>Remote access (off by default).</strong> If you turn it on, the app downloads Cloudflare's <code>cloudflared</code> from GitHub and
+          opens a Cloudflare quick tunnel so your own paired devices can reach the app. That traffic passes through Cloudflare, under
+          <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>. It is switched off again every time the app starts.
+        </li>
+        <li>
+          <strong>Updates.</strong> The Microsoft Store version is updated by the Microsoft Store. Versions installed from GitHub check
+          <code>github.com</code> for a newer release.
+        </li>
+        <li>
+          <strong>Links you open.</strong> Links in the app (documentation, install pages) open in your browser.
+        </li>
+      </ul>
+
+      <h2>Children</h2>
+      <p>YAAIORCH is a developer tool and is not directed at children.</p>
+
+      <h2>This website</h2>
+      <p>
+        yaaiorch.dev counts page views with <a href="https://www.goatcounter.com">GoatCounter</a>, which uses no cookies and stores no personal data.
+      </p>
+
+      <h2>Changes and contact</h2>
+      <p>
+        Changes to this policy are published on this page and in the project's
+        <a href="https://github.com/alyn3d/yaaiorch">source repository</a>. Questions: open an issue at
+        <a href="https://github.com/alyn3d/yaaiorch/issues">github.com/alyn3d/yaaiorch/issues</a>.
+      </p>
+    </main>
+  </body>
+</html>
