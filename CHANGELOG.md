@@ -5,6 +5,15 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Added
+
+- Install without the security warnings: `irm https://yaaiorch.dev/install.ps1 | iex` (Windows PowerShell, per-user, then starts the app) and `curl -fsSL https://yaaiorch.dev/install.sh | sh` (macOS to `/Applications`, Linux x86_64 AppImage to `~/.local/bin/yaaiorch` with a menu entry). A terminal download is not marked as coming from the internet, so SmartScreen and Gatekeeper do not stop the unsigned app. Both take the latest release (`YAAIORCH_VERSION` picks one) and check it against `SHA256SUMS.txt`. The landing page shows the command for the visitor's OS under the download button, with a copy button.
+- winget package `alyn3d.YAAIORCH`: manifests for the first submission in `packaging/winget/`, and the **winget** workflow opens the pull request to `microsoft/winget-pkgs` for each published release (needs the `WINGET_TOKEN` secret).
+
+### Fixed
+
+- Releases: every build job uploads to one draft release (the new first job finds or creates it). Parallel jobs used to create separate drafts, so v0.7.8 went out without its Linux build and `SHA256SUMS.txt`.
+
 ## [0.7.8] - 2026-12-02
 
 ### Added

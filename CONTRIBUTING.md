@@ -124,7 +124,11 @@ node evals/run.ts --cases node-chunk-bug,api-post,py-roman --power economy --rep
    the compare links at the bottom.
 3. Commit, then tag and push: `git tag v0.2.0 && git push origin main v0.2.0`.
 4. The **Release** workflow builds Windows, macOS and Linux installers, attaches them with the CLI
-   bundle, `LICENSE.txt` and `SHA256SUMS.txt` to a **draft** release. Check the draft, then publish it.
+   bundle, `LICENSE.txt` and `SHA256SUMS.txt` to a **draft** release (one draft per tag: its first job finds or
+   creates it). Check the draft, then publish it. The install scripts (`docs/install.sh`, `docs/install.ps1`,
+   served at yaaiorch.dev) take the latest published release and check it against `SHA256SUMS.txt`.
+5. Publishing runs the **winget** workflow, which opens the pull request for the new version in
+   `microsoft/winget-pkgs` (needs the `WINGET_TOKEN` secret; see [packaging/winget](packaging/winget/README.md)).
 
 ## License
 

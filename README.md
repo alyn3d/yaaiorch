@@ -20,8 +20,10 @@ tests, and only stops when they pass.</b></p>
 1. Have [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) installed and logged in
    (`claude auth status`), and git.
 2. Download the desktop app for Windows, macOS or Linux from the
-   [releases page](https://github.com/alyn3d/yaaiorch/releases/latest). It brings its own Node.js. The installers are
-   not code-signed, so the first launch needs one extra click ([how](#download)).
+   [releases page](https://github.com/alyn3d/yaaiorch/releases/latest), or install it from a terminal with no
+   security prompt: `irm https://yaaiorch.dev/install.ps1 | iex` (Windows) or
+   `curl -fsSL https://yaaiorch.dev/install.sh | sh` (macOS, Linux). It brings its own Node.js. The installers are
+   not code-signed, so a browser download needs one extra click on first launch ([how](#download)).
 3. Open a repo that has tests, describe a goal, press **Run now**. A small goal costs about $0.30 on the `economy`
    tier; **Max $** caps it.
 
@@ -84,8 +86,29 @@ Installers for Windows (`.exe` setup or `.msi`), macOS and Linux, and a standalo
 (`yaaiorch-cli-<version>.mjs`, run with `node`), are on the
 [releases page](https://github.com/alyn3d/yaaiorch/releases), with SHA-256 checksums.
 
+**Install without the security warnings** (the app is not code-signed, see below). A download made from a terminal is
+not marked as coming from the internet, so SmartScreen and Gatekeeper do not stop it. Each script takes the latest
+release, checks it against `SHA256SUMS.txt` and installs it; read them first if you like
+([install.ps1](docs/install.ps1), [install.sh](docs/install.sh)).
+
+```powershell
+# Windows (PowerShell): per-user install, no administrator rights
+irm https://yaaiorch.dev/install.ps1 | iex
+# or with winget
+winget install alyn3d.YAAIORCH
+```
+
+```bash
+# macOS (to /Applications) and Linux x86_64 (AppImage to ~/.local/bin/yaaiorch)
+curl -fsSL https://yaaiorch.dev/install.sh | sh
+```
+
+`YAAIORCH_VERSION=0.7.8` picks a version. On Windows 11 with Smart App Control on, unsigned apps are blocked whatever
+the way in.
+
 - The apps are **not code-signed**, on purpose: signing costs money every year and this is a free project. Updates
-  are still verified against the project's own updater key. Windows SmartScreen shows "Windows protected your PC"
+  are still verified against the project's own updater key, and install without a prompt. If you install from a
+  browser download instead, Windows SmartScreen shows "Windows protected your PC"
   (choose _More info_ → _Run anyway_). macOS blocks the first launch: open **System Settings → Privacy & Security**
   and choose _Open Anyway_ (before macOS 15, right-click → _Open_ also works), or run
   `xattr -dr com.apple.quarantine /Applications/YAAIORCH.app`.

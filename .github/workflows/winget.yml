@@ -1,0 +1,51 @@
+name: winget
+
+# When a release is published (not while it is a draft), open a pull request to microsoft/winget-pkgs that adds the new
+# version of alyn3d.YAAIORCH, so `winget install alyn3d.YAAIORCH` and `winget upgrade` get it. winget installs show no
+# SmartScreen prompt, although the installer is not code-signed.
+#
+# Needs, once:
+# - The package already in winget-pkgs: the first version is submitted by hand from packaging/winget/ (see its README).
+# - A fork of microsoft/winget-pkgs under the release owner's account (the action pushes its branch there).
+# - Secret WINGET_TOKEN: a classic personal access token with the public_repo scope (fine-grained tokens cannot open
+#   pull requests on a repo you do not own). Without it this job is skipped, so releases never fail on it.
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to submit (e.g. v0.7.9)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the token
+        id: token
+        shell: bash
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::warning::WINGET_TOKEN is not set; skipping the winget submission"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Submit to winget-pkgs
+        if: steps.token.outputs.ok == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: alyn3d.YAAIORCH
+          # The NSIS setup (per-user, silent with /S), not the .msi.
+          installers-regex: '_x64-setup\.exe$'
+          release-tag: ${{ inputs.tag || github.event.release.tag_name }}
+          token: ${{ secrets.WINGET_TOKEN }}

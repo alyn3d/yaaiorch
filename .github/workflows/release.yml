@@ -23,8 +23,43 @@ env:
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 jobs:
+  # One draft release for every job. tauri-action cannot look up a draft by its tag, so the parallel builds (and a
+  # re-pushed tag) used to create several drafts and split the assets between them: v0.7.8 went out without its
+  # Linux build and SHA256SUMS.txt, which the install scripts (docs/install.sh, docs/install.ps1) check against.
+  draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # The release body: the tag's CHANGELOG.md section (no section fails the release). tauri-action no longer writes it,
+      # since it uploads to this draft by id; the build jobs still pass it on for latest.json.
+      - name: Find or create the draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          node orch-ui/scripts/release-notes.mjs "$TAG" --out "$RUNNER_TEMP/notes.md"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" | head -n 1)
+          if [ -z "$id" ]; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="YAAIORCH $TAG" -F draft=true --jq .id)
+          fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F body=@"$RUNNER_TEMP/notes.md" --silent
+          echo "Draft release id: $id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   desktop:
     name: Build (${{ matrix.name }})
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
@@ -120,6 +155,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: orch-ui
+          releaseId: ${{ needs.draft.outputs.id }}
           tagName: ${{ github.ref_name }}
           releaseName: YAAIORCH ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
