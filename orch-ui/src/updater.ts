@@ -3,6 +3,7 @@
 
 import { check as checkUpdate, type Update, type DownloadEvent } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { installKind } from "./installKind";
 
 export interface UpdateInfo {
   currentVersion: string;
@@ -50,6 +51,8 @@ export async function checkForUpdates(): Promise<UpdateInfo> {
   isOperationInProgress = true;
   try {
     const currentVersion = await getCurrentVersion();
+    // The Microsoft Store updates a Store install; the app never looks for updates itself there.
+    if ((await installKind()) === "store") return { currentVersion };
 
     try {
       const update = await checkUpdate();

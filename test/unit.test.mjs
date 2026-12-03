@@ -1017,6 +1017,29 @@ describe("Claude accounts page helpers (orch-ui/src/accountText.ts)", () => {
   });
 });
 
+describe("install kind (orch-ui/src/installKind.ts)", () => {
+  let m;
+  before(async () => {
+    const { tsImport } = await tsxApi(root);
+    m = await tsImport(pathToFileURL(join(root, "orch-ui", "src", "installKind.ts")).href, import.meta.url);
+  });
+
+  test("only the answer store is a Store install", () => {
+    assert.equal(m.isStoreKind("store"), true);
+    for (const a of ["direct", "", undefined, null, 42, "STORE"]) assert.equal(m.isStoreKind(a), false);
+  });
+
+  test("a failing lookup counts as a direct install, so updates stay on", async () => {
+    assert.equal(await m.installKind(() => Promise.reject(new Error("unknown command"))), "direct");
+    assert.equal(await m.installKind(() => Promise.resolve("store")), "store");
+    assert.equal(await m.installKind(() => Promise.resolve("something else")), "direct");
+  });
+
+  test("outside the desktop app it is a direct install without asking", async () => {
+    assert.equal(await m.installKind(), "direct");
+  });
+});
+
 describe("tooltip heading (orch-ui/src/tip.ts)", () => {
   let tip;
   before(async () => {

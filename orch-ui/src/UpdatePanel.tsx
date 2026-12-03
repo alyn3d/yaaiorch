@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 alyn3d and contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { isTauri } from "./transport";
+import { installKind } from "./installKind";
 import { Markdown } from "./AgentText";
 import { checkForUpdates, downloadAndInstallUpdate, getPendingUpdate, isUpdateInProgress, type UpdateInfo, type UpdateProgress } from "./updater";
 
@@ -15,6 +16,15 @@ export function UpdatePanel({ busy }: { busy: boolean }) {
   );
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [error, setError] = useState<string>("");
+  // A Microsoft Store install is updated by the Store: no check, no button.
+  const [store, setStore] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void installKind().then((kind) => live && setStore(kind === "store"));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const handleCheckForUpdates = async () => {
     if (status !== "idle" && status !== "error" && status !== "up-to-date") return;
@@ -70,6 +80,16 @@ export function UpdatePanel({ busy }: { busy: boolean }) {
 
   if (!isTauri) {
     return null;
+  }
+
+  if (store) {
+    return (
+      <div className="update-panel">
+        <div className="row">
+          <div className="update-status">Updated by the Microsoft Store.</div>
+        </div>
+      </div>
+    );
   }
 
   return (

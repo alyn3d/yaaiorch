@@ -36,6 +36,7 @@ import { TooltipLayer } from "./TooltipLayer";
 import { MissionControl } from "./MissionControl";
 import { RepoAvatar } from "./RepoAvatar";
 import { checkForUpdates } from "./updater";
+import { installKind } from "./installKind";
 import { AgentsPage } from "./Agents";
 import { AgentMPanel, commandsOf, useAgentMChat } from "./AgentM";
 import { About } from "./About";
@@ -124,7 +125,8 @@ export function App() {
   const [update, setUpdate] = useState("");
   useEffect(() => {
     if (!isTauri || client.remote) return;
-    const t = setTimeout(() => {
+    const t = setTimeout(async () => {
+      if ((await installKind()) === "store") return; // the Microsoft Store updates it
       checkForUpdates().then(
         (info) => info.availableVersion && info.availableVersion !== info.currentVersion && setUpdate(info.availableVersion),
         () => {
