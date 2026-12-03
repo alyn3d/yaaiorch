@@ -94,8 +94,6 @@ release, checks it against `SHA256SUMS.txt` and installs it; read them first if 
 ```powershell
 # Windows (PowerShell): per-user install, no administrator rights
 irm https://yaaiorch.dev/install.ps1 | iex
-# or with winget
-winget install alyn3d.YAAIORCH
 ```
 
 ```bash
