@@ -40,6 +40,21 @@ process.on("exit", () => {
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /** A fresh repo with one empty commit (or a plain directory with { git: false }). */
+// Opening a terminal window (orch continue, orch mcp login) only prints the launch with ORCH_TERMINAL_DRY. Linux still
+// looks for a terminal emulator on PATH and CI runners have none, so give it a stand-in that is never started. macOS
+// uses osascript and Windows cmd.exe.
+function terminalDryEnv() {
+  const env = { ORCH_TERMINAL_DRY: "1" };
+  if (process.platform === "linux") {
+    const bin = mkdtempSync(join(tmpdir(), "yaaiorch-term-"));
+    dirs.push(bin);
+    writeFileSync(join(bin, "x-terminal-emulator"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(bin, "x-terminal-emulator"), 0o755);
+    env.PATH = `${bin}:${process.env.PATH}`;
+  }
+  return env;
+}
+
 function repo({ git: useGit = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "yaaiorch-test-"));
   dirs.push(dir);
@@ -300,12 +315,13 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     mkdirSync(work, { recursive: true });
     mkdirSync(play, { recursive: true });
     writeFileSync(join(work, ".fake-connectors"), "Gmail\n");
+    const terminal = terminalDryEnv();
     const mcp = (account, args, input, cwd = dir) => {
       const r = spawnSync(process.execPath, [TSX, ORCH, "mcp", ...args], {
         cwd,
         encoding: "utf8",
         input: input === undefined ? "" : JSON.stringify(input),
-        env: { ...process.env, CLAUDE_BIN: FAKE, CLAUDE_CONFIG_DIR: account, FAKE_LOG: `${dir}.fake.log`, ORCH_TERMINAL_DRY: "1" },
+        env: { ...process.env, ...terminal, CLAUDE_BIN: FAKE, CLAUDE_CONFIG_DIR: account, FAKE_LOG: `${dir}.fake.log` },
       });
       return { code: r.status, out: `${r.stdout}${r.stderr}`, json: () => JSON.parse(r.stdout.trim().split(/\r?\n/).pop()) };
     };
@@ -3364,16 +3380,7 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
 
   test("continue opens a terminal in the repo that resumes the session; a bad ID is refused", () => {
     const dir = repo();
-    // Linux looks for a terminal emulator on PATH even in dry mode; CI runners have none, so give it a stand-in
-    // (never started: ORCH_TERMINAL_DRY only prints the launch). macOS uses osascript and Windows cmd.exe.
-    const env = { ORCH_TERMINAL_DRY: "1" };
-    if (process.platform === "linux") {
-      const bin = mkdtempSync(join(tmpdir(), "yaaiorch-term-"));
-      dirs.push(bin);
-      writeFileSync(join(bin, "x-terminal-emulator"), "#!/bin/sh\nexit 0\n");
-      chmodSync(join(bin, "x-terminal-emulator"), 0o755);
-      env.PATH = `${bin}:${process.env.PATH}`;
-    }
+    const env = terminalDryEnv();
     const r = orch(dir, ["continue", "abc-123"], env);
     assert.equal(r.code, 0, r.out);
     const launch = JSON.parse(r.out.trim().split(/\r?\n/).at(-1));
