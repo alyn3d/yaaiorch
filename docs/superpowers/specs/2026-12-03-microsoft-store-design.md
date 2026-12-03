@@ -142,8 +142,9 @@ setup version after installing from the Store, to avoid two Start menu entries.
 
 ## Risks to verify on the first test install
 
-- Toast notifications from a packaged app: `tauri-plugin-notification` may need the package's AppUserModelID; a toast
-  that does not show is a bug to fix before submitting.
+- Toast notifications from a packaged app: *confirmed on the test install* — Windows drops a packaged app's toasts sent
+  under the plugin's bundle identifier. Fixed with `store_notify` (the shell sends them under the package's app ID; a
+  click comes back as the `store-notification-action` event).
 - WebView2: the NSIS setup installs the WebView2 runtime when it is missing; an MSIX cannot. Windows 11 ships it and
   Windows 10 gets it through Edge updates, so this is rare; the listing's system requirements mention it.
 - `unvirtualizedResources` is restricted: certification may ask for a justification or refuse it. If refused, a
