@@ -6,6 +6,7 @@ import type { AgentRoster, RosterEntry } from "./types";
 import { transport } from "./transport";
 import { baseName } from "./repoStatus";
 import { PickMenu } from "./PickMenu";
+import { tip } from "./tip";
 
 const promptOf = (content: string) => content.replace(/^---\r?\n[\s\S]*?\r?\n---\s*(?:\r?\n|$)/, "").trimStart();
 const descriptionOf = (content: string, fallback: string) =>
@@ -295,17 +296,28 @@ export function AgentsPage({ repos, repo, onRepoChange }: { repos: string[]; rep
                       <strong>{skill.name}</strong>
                       <p className="muted">{skill.description || "No description"}</p>
                     </div>
-                    <span className={`badge ${skill.source === "project" ? "done" : ""}`}>{skill.source === "project" ? "Project" : "User-level"}</span>
-                    <label className="check switch" title={offSkills.has(skill.name) ? "Off in this repo" : "On in this repo"}>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        aria-label={`Use ${skill.name} in this repo`}
-                        checked={!offSkills.has(skill.name)}
-                        disabled={saving}
-                        onChange={(e) => toggle("skill", skill.name, e.target.checked)}
-                      />
-                    </label>
+                    <span
+                      className={`badge ${skill.source === "project" ? "done" : ""}`}
+                      title={
+                        skill.source === "plugin"
+                          ? tip("Skill from Plugin", `Turn off the ${skill.name.split(":")[0]} plugin in Run settings to disable this skill.`)
+                          : undefined
+                      }
+                    >
+                      {skill.source === "project" ? "Project" : skill.source === "plugin" ? "Skill from Plugin" : "User-level"}
+                    </span>
+                    {skill.source !== "plugin" && (
+                      <label className="check switch" title={offSkills.has(skill.name) ? "Off in this repo" : "On in this repo"}>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          aria-label={`Use ${skill.name} in this repo`}
+                          checked={!offSkills.has(skill.name)}
+                          disabled={saving}
+                          onChange={(e) => toggle("skill", skill.name, e.target.checked)}
+                        />
+                      </label>
+                    )}
                   </li>
                 ))}
               </ul>

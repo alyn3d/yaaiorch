@@ -143,7 +143,7 @@ export type McpAdd = {
   headers?: Record<string, string>;
 };
 export type RosterEntry = { name: string; description: string; source: "builtin" | "user" | "project"; content: string };
-export type RosterSkill = { name: string; description: string; source: "user" | "project" };
+export type RosterSkill = { name: string; description: string; source: "user" | "project" | "plugin" };
 /** `disabled`: what this repo turned off (config skills.disable / agents.disable). */
 export type AgentRoster = { agents: RosterEntry[]; skills: RosterSkill[]; swap?: Record<string, string>; disabled?: { skills: string[]; agents: string[] } };
 /** One line of `orch doctor --json`. */

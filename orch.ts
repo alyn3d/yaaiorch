@@ -25,7 +25,7 @@ import {
 import { homedir, hostname, tmpdir } from "node:os";
 import { get as httpGet } from "node:http";
 import { get as httpsGet } from "node:https";
-import { join, basename, dirname, resolve, relative, isAbsolute } from "node:path";
+import { join, basename, dirname, resolve, relative, isAbsolute, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { BUILTIN_AGENTS } from "./orch-agents";
@@ -334,7 +334,7 @@ type Item = {
   /** 1 (first) to 9 (last); 3 when not given. From a p1-p9 / priority label, or "(p1)" in a backlog item. */
   priority?: number;
 };
-type AgentSource = "builtin" | "user" | "project";
+type AgentSource = "builtin" | "user" | "project" | "plugin";
 type Entry = { name: string; description: string; builtin?: boolean; source?: AgentSource; content?: string; runAs?: string };
 type TokenUsage = { input: number; output: number; cacheRead: number; cacheCreation: number };
 type Result = {
@@ -1079,20 +1079,63 @@ function writeBuiltins(roster: Entry[]) {
   writeFileSync(BUILTIN_FILE, JSON.stringify(defs, null, 2));
 }
 
-function discoverSkills(): Entry[] {
+/** The skills in one folder of skill folders (`<dir>/<skill>/SKILL.md`), named by their frontmatter, else the folder. */
+function skillsIn(dir: string): { name: string; description: string }[] {
+  if (!existsSync(dir)) return [];
+  const out: { name: string; description: string }[] = [];
+  for (const s of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const p = join(dir, s.name, "SKILL.md");
+    if (!existsSync(p)) continue;
+    const fm = frontmatter(p);
+    out.push({ name: fm.name ?? s.name, description: (fm.description ?? "").slice(0, 120) });
+  }
+  return out;
+}
+
+/**
+ * Skills of user and project folders, then (with `plugins`) those of the account's enabled plugins, named
+ * `<plugin>:<skill>` as Claude Code names them. A plugin the run turns off (`--plugins off`, `--disable-plugins`) adds none.
+ */
+function discoverSkills(plugins?: PluginChoice): Entry[] {
   const found = new Map<string, Entry>();
-  for (const [rootIndex, r] of roots().entries()) {
-    const d = join(r, "skills");
-    if (!existsSync(d)) continue;
-    for (const s of readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory())) {
-      const p = join(d, s.name, "SKILL.md");
-      if (!existsSync(p)) continue;
-      const fm = frontmatter(p);
-      const name = fm.name ?? s.name;
-      found.set(name, { name, description: (fm.description ?? "").slice(0, 120), source: rootIndex === 0 ? "user" : "project" });
+  for (const [rootIndex, r] of roots().entries())
+    for (const s of skillsIn(join(r, "skills"))) found.set(s.name, { ...s, source: rootIndex === 0 ? "user" : "project" });
+  if (plugins && !plugins.off) {
+    let list: Plugin[] = [];
+    try {
+      list = listPlugins();
+    } catch {
+      // No plugin list (an old claude, or none on PATH): the folders' skills are still there.
     }
+    for (const s of pluginSkills(list, plugins.disable)) if (!found.has(s.name)) found.set(s.name, s);
   }
   return [...found.values()];
+}
+
+/**
+ * Skills of enabled plugins not in `disable`: the plugin's `skills/` folder plus the folders its manifest's `skills`
+ * names (only inside the plugin). The prefix is the manifest's `name`, else the id before `@`.
+ */
+function pluginSkills(list: Plugin[], disable: string[] = []): Entry[] {
+  const off = new Set(disable);
+  const out: Entry[] = [];
+  for (const p of list) {
+    if (!p.enabled || off.has(p.id) || off.has(p.name) || !p.installPath || !existsSync(p.installPath)) continue;
+    const root = resolve(p.installPath);
+    const manifest = readJsonFile<{ name?: unknown; skills?: unknown }>(join(root, ".claude-plugin", "plugin.json"), {});
+    const prefix = typeof manifest.name === "string" && PLUGIN_ID_RE.test(manifest.name) ? manifest.name : p.name;
+    const extra = (Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills]).filter((s): s is string => typeof s === "string");
+    const dirs = new Set([join(root, "skills"), ...extra.map((s) => resolve(root, s)).filter((d) => d === root || d.startsWith(root + sep))]);
+    const seen = new Set<string>();
+    for (const d of dirs)
+      for (const s of skillsIn(d)) {
+        const name = `${prefix}:${s.name}`;
+        if (seen.has(name)) continue;
+        seen.add(name);
+        out.push({ name, description: s.description, source: "plugin" });
+      }
+  }
+  return out;
 }
 
 // ---------- checks: run by the orchestrator, because headless agents may not get shell access ----------
@@ -1209,9 +1252,9 @@ function configuredRoster(cfg: Config): Entry[] {
 }
 
 /** Skills for this repo's architect: discovered ones without those it turned off. */
-function configuredSkills(cfg: Config): Entry[] {
+function configuredSkills(cfg: Config, plugins: PluginChoice): Entry[] {
   const off = disabledNames(cfg, "skills");
-  return discoverSkills().filter((s) => !off.has(s.name));
+  return discoverSkills(plugins).filter((s) => !off.has(s.name));
 }
 
 /**
@@ -1338,16 +1381,22 @@ function readDenyRules(dirs: string[]): string[] {
 /** `off`: no plugins at all; `disable`: these plugin ids off; `hooks: false`: no settings or plugin hooks. */
 type PluginChoice = { off: boolean; disable: string[]; hooks: boolean };
 const PLUGIN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
-type Plugin = { id: string; name: string; scope: string; enabled: boolean; tokens?: number };
+type Plugin = { id: string; name: string; scope: string; enabled: boolean; tokens?: number; installPath?: string };
 
 /** `claude plugin list --json`, run in the repo so project-scoped plugins are included. */
 function listPlugins(): Plugin[] {
   const r = claudeSync(["plugin", "list", "--json"]);
   if (r.status !== 0) throw new Error(`"claude plugin list --json" failed: ${(r.stderr || r.stdout || "").trim().slice(0, 200)}`);
-  const raw = JSON.parse(r.stdout) as { id?: string; scope?: string; enabled?: boolean; projectEnabled?: boolean }[];
+  const raw = JSON.parse(r.stdout) as { id?: string; scope?: string; enabled?: boolean; projectEnabled?: boolean; installPath?: unknown }[];
   return raw
     .filter((p) => typeof p.id === "string" && PLUGIN_ID_RE.test(p.id))
-    .map((p) => ({ id: p.id!, name: p.id!.split("@")[0], scope: p.scope ?? "user", enabled: p.enabled !== false || p.projectEnabled === true }));
+    .map((p) => ({
+      id: p.id!,
+      name: p.id!.split("@")[0],
+      scope: p.scope ?? "user",
+      enabled: p.enabled !== false || p.projectEnabled === true,
+      ...(typeof p.installPath === "string" ? { installPath: p.installPath } : {}),
+    }));
 }
 
 /** "Always-on: ~1,266 tok" from `claude plugin details <id>`, run for all plugins at once. */
@@ -6360,7 +6409,7 @@ async function runGoalInner(goal: string, o: Opts, cp: string, ctx: RunCtx, lr: 
     ...(o.diffCritic && critic ? [{ agent: critic, lens: "goal" as Lens }] : []),
     ...reviewerNames.map((n) => ({ agent: byName.get(n)!, lens: "bugs" as Lens })),
   ];
-  const skills = configuredSkills(cfg);
+  const skills = configuredSkills(cfg, o.plugins);
   writeBuiltins(roster);
   let checks = loadChecks(cfg);
   // Read once: the gate is what the run started with, whatever an agent writes to the config later.
@@ -8026,7 +8075,7 @@ async function main() {
         return console.log(
           JSON.stringify({
             agents: discoverAgents(),
-            skills: discoverSkills(),
+            skills: discoverSkills(parsePlugins({}, cfg.plugins)),
             swap: cfg.swap ?? {},
             disabled: { skills: [...disabledNames(cfg, "skills")], agents: [...disabledNames(cfg, "agents")] },
           }),
@@ -8048,7 +8097,7 @@ async function main() {
         );
       return console.log(
         "skills:\n" +
-          discoverSkills()
+          discoverSkills(parsePlugins({}, readJsonFile<Config>(CONFIG_FILE, {}).plugins))
             .map((s) => `  ${s.name}: ${s.description}`)
             .join("\n"),
       );
@@ -8264,6 +8313,7 @@ async function main() {
 
 // Unit tests import this file for its helpers (see test/unit.test.mjs) and set ORCH_NO_MAIN.
 export {
+  pluginSkills,
   asksForGoals,
   asProgress,
   currentMilestone,

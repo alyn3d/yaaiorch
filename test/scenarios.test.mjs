@@ -267,6 +267,45 @@ describe("orch scenarios (fake claude)", { timeout: 720_000 }, () => {
     assert.equal(cfg.swap.qa, "spare", "other settings are kept");
   });
 
+  test("enabled plugins' skills are discovered as plugin:skill and offered to the architect, unless the plugin is off", () => {
+    const dir = repo();
+    const plugins = mkdtempSync(join(tmpdir(), "yaaiorch-plugins-"));
+    dirs.push(plugins);
+    const skill = (path, name) => {
+      mkdirSync(join(plugins, path, name), { recursive: true });
+      writeFileSync(join(plugins, path, name, "SKILL.md"), `---\nname: ${name}\ndescription: The ${name} skill\n---\n\nDo it.\n`);
+    };
+    skill("superpowers/skills", "brainstorming");
+    skill("caveman/skills", "caveman");
+    // A manifest may add skill folders, and rename the plugin's prefix; a path out of the plugin is ignored.
+    skill("caveman/extra", "compress");
+    mkdirSync(join(plugins, "caveman", ".claude-plugin"), { recursive: true });
+    writeFileSync(join(plugins, "caveman", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "cave", skills: ["./extra", "../superpowers/skills"] }));
+    skill("old/skills", "stale"); // a disabled plugin
+    const env = { FAKE_PLUGIN_ROOT: plugins };
+    const list = () => JSON.parse(orch(dir, ["agents", "--json"], env).out.trim().split("\n").pop()).skills;
+
+    const found = list().filter((s) => s.source === "plugin");
+    assert.deepEqual(found.map((s) => s.name).sort(), ["cave:caveman", "cave:compress", "superpowers:brainstorming"]);
+    assert.equal(found.find((s) => s.name === "superpowers:brainstorming").description, "The brainstorming skill");
+
+    const prompts = join(dir, ".orchestrator", "prompts");
+    const r = orch(dir, ["run", "x", "--max-rounds", "1", "--no-fast", "--disable-plugins", "caveman@caveman"], {
+      ...env,
+      FAKE_QA: "pass",
+      FAKE_PROMPTS: prompts,
+    });
+    assert.equal(r.code, 0, r.out);
+    const architect = readdirSync(prompts)
+      .filter((f) => f.endsWith("-architect.txt"))
+      .map((f) => readFileSync(join(prompts, f), "utf8"))[0];
+    assert.match(architect, /- superpowers:brainstorming: The brainstorming skill/);
+    assert.doesNotMatch(architect, /cave:/, "a plugin the run turns off brings no skills");
+
+    writeFileSync(join(dir, ".orchestrator", "config.json"), JSON.stringify({ plugins: { off: true } }));
+    assert.ok(!list().some((s) => s.source === "plugin"), "plugins off: no plugin skills");
+  });
+
   test("a Claude profile (CLAUDE_CONFIG_DIR) supplies the user agents and skills, and reaches every claude call", () => {
     const dir = repo();
     const home = mkdtempSync(join(tmpdir(), "yaaiorch-home-"));
