@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-03
+
 ### Added
 
 - **Microsoft Store:** [YAAIORCH in the Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4) for Windows, signed by the Store, so no SmartScreen prompt and no Smart App Control block. A Store install is updated by the Store (the app's own update check and About's button are off there) and shares its settings with a setup install. Every release's Windows build also packs `YAAIORCH_<version>_x64.msix` (`orch-ui/scripts/pack-msix.ps1`, manifest in `orch-ui/src-tauri/msix/`) as a workflow artifact for upload in Partner Center.
@@ -724,7 +726,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.8...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.9...HEAD
+[0.7.9]: https://github.com/alyn3d/yaaiorch/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/alyn3d/yaaiorch/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/alyn3d/yaaiorch/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/alyn3d/yaaiorch/compare/v0.7.5...v0.7.6
