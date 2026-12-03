@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: alyn3d.YAAIORCH
+PackageVersion: 0.7.8
+PackageLocale: en-US
+Publisher: alyn3d
+PublisherUrl: https://github.com/alyn3d
+PublisherSupportUrl: https://github.com/alyn3d/yaaiorch/issues
+PackageName: YAAIORCH
+PackageUrl: https://yaaiorch.dev/
+License: GPL-3.0-only
+LicenseUrl: https://github.com/alyn3d/yaaiorch/blob/main/LICENSE
+Copyright: Copyright (C) 2026 alyn3d and contributors
+ShortDescription: Hand Claude Code a goal or a backlog; it plans, builds in parallel, runs your tests and stops only when they pass.
+Description: |-
+  YAAIORCH (Yet Another AI Orchestrator) gives AI agents a plan, your codebase and a feedback loop: an architect plans
+  a goal, implementers build in parallel, your project's checks and a QA agent verify, and it repeats until they pass.
+  Agents run on Claude Code or on a local model through Ollama. Needs Claude Code (installed and logged in) and git.
+Moniker: yaaiorch
+Tags:
+  - ai
+  - agents
+  - claude
+  - claude-code
+  - coding-assistant
+  - orchestrator
+ReleaseNotesUrl: https://github.com/alyn3d/yaaiorch/releases/tag/v0.7.8
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
