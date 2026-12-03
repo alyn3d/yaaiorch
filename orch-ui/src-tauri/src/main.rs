@@ -242,6 +242,33 @@ fn server_info(state: State<ServerState>) -> Result<Value, String> {
     }
 }
 
+/// Whether this process runs from an MSIX package, that is a Microsoft Store install: it then has a package identity.
+#[cfg(windows)]
+fn is_packaged() -> bool {
+    use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut len: u32 = 0;
+    // With no buffer, a packaged process answers ERROR_INSUFFICIENT_BUFFER; any other process APPMODEL_ERROR_NO_PACKAGE.
+    let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+    rc != APPMODEL_ERROR_NO_PACKAGE
+}
+
+#[cfg(not(windows))]
+fn is_packaged() -> bool {
+    false
+}
+
+/// `"store"` for a Microsoft Store install, else `"direct"`. Store apps must not update themselves (the Store does),
+/// so the UI skips the updater for `"store"`.
+#[tauri::command]
+fn install_kind() -> &'static str {
+    if is_packaged() {
+        "store"
+    } else {
+        "direct"
+    }
+}
+
 fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
@@ -387,7 +414,7 @@ fn main() {
             tray(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![server_info])
+        .invoke_handler(tauri::generate_handler![server_info, install_kind])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
@@ -411,6 +438,12 @@ fn main() {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn not_packaged_in_tests() {
+        assert!(!is_packaged(), "cargo test never runs from an MSIX package");
+        assert_eq!(install_kind(), "direct");
+    }
 
     #[test]
     fn ready_line() {
