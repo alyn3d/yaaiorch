@@ -5,6 +5,11 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+### Fixed
+
+- Agent M: an allowed command could be shown again as waiting and then reported as cancelled, when the run looked at it between `orch permit` writing its outcome and removing the request.
+- Releases: the draft keeps its tag when the workflow sets its notes (GitHub renamed it `untagged-…`, so the CLI bundle job found no release for v0.7.9).
+
 ## [0.7.9] - 2026-12-03
 
 ### Added

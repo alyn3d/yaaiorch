@@ -2343,6 +2343,8 @@ function permitConfig(agent: string, round: number | undefined, taskId: number |
 
 /** Requests this process has announced (command_wait), by id: the agent call they belong to. */
 const announcedCommands = new Map<string, string>();
+/** Requests whose outcome was reported: orch permit removes <id>.json just after writing <id>.done.json, so a scan may still see it. */
+const finishedCommands = new Set<string>();
 let commandWatch: ReturnType<typeof setInterval> | undefined;
 const commandsWaiting = (call: string) => [...announcedCommands.values()].includes(call);
 function startCommandWatch() {
@@ -2370,7 +2372,7 @@ function scanCommands() {
     } catch {
       continue; // being written
     }
-    if (kind === "json" && !announcedCommands.has(id)) {
+    if (kind === "json" && !announcedCommands.has(id) && !finishedCommands.has(id)) {
       const r = data as CommandRequest;
       announcedCommands.set(id, r.call);
       const command = redactOutput(r.command);
@@ -2392,6 +2394,7 @@ function scanCommands() {
         `\n${r.agent} wants to run: ${command}\nAnswer with: orch decide ${id} allow|deny|always${prefixRule(r.command) ? "|prefix" : ""} (or Agent M in the UI)`,
       );
     } else if (kind === "done.json") {
+      finishedCommands.add(id);
       if (announcedCommands.delete(id)) {
         emit("command_decided", { id, decision: String(data.outcome) });
         const outcome = String(data.outcome);
@@ -2411,6 +2414,7 @@ function cancelCommands(call: string) {
   for (const [id, owner] of [...announcedCommands]) {
     if (owner !== call) continue;
     announcedCommands.delete(id);
+    finishedCommands.add(id);
     for (const ext of ["json", "decision.json", "claim", "done.json"]) rmSync(join(COMMANDS_DIR, `${id}.${ext}`), { force: true });
     emit("command_decided", { id, decision: "cancelled" });
   }
@@ -8334,6 +8338,8 @@ export {
   readDenyRules,
   acquireRunLock,
   releaseRunLock,
+  scanCommands,
+  cancelCommands,
 };
 
 if (!process.env.ORCH_NO_MAIN)

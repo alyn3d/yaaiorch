@@ -1960,6 +1960,47 @@ describe("run view (orch-ui/src/reduce.ts)", () => {
   });
 });
 
+describe("Agent M's command watch (scanCommands)", () => {
+  test("a command whose outcome is reported is never announced again while its request file lingers", () => {
+    // orch permit writes <id>.done.json before it removes <id>.json: a scan can see both, in either order.
+    const dir = mkdtempSync(join(tmpdir(), "yaaiorch-unit-cmd-"));
+    const here = process.cwd();
+    const events = [];
+    const log = console.log;
+    const hadEvents = process.env.ORCH_EVENTS;
+    process.env.ORCH_EVENTS = "1";
+    console.log = (line) => {
+      if (typeof line === "string" && line.startsWith("@@ORCH@@ ")) events.push(JSON.parse(line.slice(9)));
+    };
+    try {
+      process.chdir(dir);
+      const cmds = join(".orchestrator", "commands");
+      mkdirSync(cmds, { recursive: true });
+      const id = "11111111-2222-3333-4444-555555555555";
+      const call = "1-1";
+      writeFileSync(join(cmds, `${id}.json`), JSON.stringify({ id, lockId: "x", call, agent: "be", tool: "Bash", command: "npm test" }));
+      o.scanCommands();
+      writeFileSync(join(cmds, `${id}.done.json`), JSON.stringify({ id, outcome: "allow" }));
+      o.scanCommands();
+      o.scanCommands();
+      o.cancelCommands(call);
+      assert.deepEqual(
+        events.filter((e) => e.type === "command_wait" || e.type === "command_decided").map((e) => [e.type, e.decision ?? ""]),
+        [
+          ["command_wait", ""],
+          ["command_decided", "allow"],
+        ],
+      );
+    } finally {
+      console.log = log;
+      if (hadEvents === undefined) delete process.env.ORCH_EVENTS;
+      else process.env.ORCH_EVENTS = hadEvents;
+      process.chdir(here);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("Agent M's command check (--auto-commands)", () => {
   test("the project's own tools, as one command inside the repo, may be decided by the check", () => {
     for (const c of [
