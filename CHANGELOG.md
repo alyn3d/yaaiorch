@@ -7,7 +7,12 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ### Added
 
+- **Microsoft Store:** [YAAIORCH in the Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4) for Windows, signed by the Store, so no SmartScreen prompt and no Smart App Control block. A Store install is updated by the Store (the app's own update check and About's button are off there) and shares its settings with a setup install. Every release's Windows build also packs `YAAIORCH_<version>_x64.msix` (`orch-ui/scripts/pack-msix.ps1`, manifest in `orch-ui/src-tauri/msix/`) as a workflow artifact for upload in Partner Center.
 - Install without the security warnings: `irm https://yaaiorch.dev/install.ps1 | iex` (Windows PowerShell, per-user, then starts the app) and `curl -fsSL https://yaaiorch.dev/install.sh | sh` (macOS to `/Applications`, Linux x86_64 AppImage to `~/.local/bin/yaaiorch` with a menu entry). A terminal download is not marked as coming from the internet, so SmartScreen and Gatekeeper do not stop the unsigned app. Both take the latest release (`YAAIORCH_VERSION` picks one) and check it against `SHA256SUMS.txt`. The landing page shows the command for the visitor's OS under the download button, with a copy button.
+
+### Changed
+
+- The landing page's button for Windows visitors opens the Microsoft Store; the setup, the `.msi` and the PowerShell line stay under it.
 
 ### Fixed
 

@@ -19,11 +19,11 @@ tests, and only stops when they pass.</b></p>
 
 1. Have [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) installed and logged in
    (`claude auth status`), and git.
-2. Download the desktop app for Windows, macOS or Linux from the
-   [releases page](https://github.com/alyn3d/yaaiorch/releases/latest), or install it from a terminal with no
-   security prompt: `irm https://yaaiorch.dev/install.ps1 | iex` (Windows) or
-   `curl -fsSL https://yaaiorch.dev/install.sh | sh` (macOS, Linux). It brings its own Node.js. The installers are
-   not code-signed, so a browser download needs one extra click on first launch ([how](#download)).
+2. Install the desktop app. Windows: [get it from the Microsoft Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4).
+   macOS and Linux: `curl -fsSL https://yaaiorch.dev/install.sh | sh`, with no security prompt. Or download it from the
+   [releases page](https://github.com/alyn3d/yaaiorch/releases/latest) (Windows also from PowerShell:
+   `irm https://yaaiorch.dev/install.ps1 | iex`). It brings its own Node.js. The downloaded installers are not
+   code-signed, so a browser download needs one extra click on first launch ([how](#download)).
 3. Open a repo that has tests, describe a goal, press **Run now**. A small goal costs about $0.30 on the `economy`
    tier; **Max $** caps it.
 
@@ -82,6 +82,11 @@ $0.60–0.90 on `balanced`/`heavy` (measured on the eval suite). Use `--max-cost
 
 ## Download
 
+**Windows: [YAAIORCH in the Microsoft Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4).** The Store signs the
+app, so there is no SmartScreen prompt (Smart App Control lets it run too), and the Store keeps it up to date. It
+shares its settings with a setup install: if you had the setup version, uninstall it after installing from the Store so
+there is one YAAIORCH in the Start menu.
+
 Installers for Windows (`.exe` setup or `.msi`), macOS and Linux, and a standalone CLI bundle
 (`yaaiorch-cli-<version>.mjs`, run with `node`), are on the
 [releases page](https://github.com/alyn3d/yaaiorch/releases), with SHA-256 checksums.
@@ -102,7 +107,7 @@ curl -fsSL https://yaaiorch.dev/install.sh | sh
 ```
 
 `YAAIORCH_VERSION=0.7.8` picks a version. On Windows 11 with Smart App Control on, unsigned apps are blocked whatever
-the way in.
+the way in: use the Microsoft Store there.
 
 - The apps are **not code-signed**, on purpose: signing costs money every year and this is a free project. Updates
   are still verified against the project's own updater key, and install without a prompt. If you install from a
