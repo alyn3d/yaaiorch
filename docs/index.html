@@ -3094,7 +3094,7 @@
 
         // The button: Windows gets the Microsoft Store (signed by the Store, no SmartScreen prompt, updated by the Store),
         // set before the GitHub API answers and kept if it never does. Other systems get their download below.
-        const STORE = "https://apps.microsoft.com/detail/9PLGJTF4M7D4";
+        const STORE = "https://apps.microsoft.com/detail/9PLGJTF4M7D4?mode=direct";
         const showButton = (href, label, arrow) => {
           el("download").href = href;
           el("download-label").textContent = label;
