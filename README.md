@@ -84,8 +84,9 @@ $0.60–0.90 on `balanced`/`heavy` (measured on the eval suite). Use `--max-cost
 
 **Windows: [YAAIORCH in the Microsoft Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4).** The Store signs the
 app, so there is no SmartScreen prompt (Smart App Control lets it run too), and the Store keeps it up to date. It
-shares its settings with a setup install: if you had the setup version, uninstall it after installing from the Store so
-there is one YAAIORCH in the Start menu.
+starts with its own list of open repos (queues, history and Claude logins are shared, they live in your repos and home
+folder): if you had the setup version, open your repos again, then uninstall the setup version so there is one YAAIORCH
+in the Start menu.
 
 Installers for Windows (`.exe` setup or `.msi`), macOS and Linux, and a standalone CLI bundle
 (`yaaiorch-cli-<version>.mjs`, run with `node`), are on the
