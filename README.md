@@ -83,9 +83,9 @@ $0.60–0.90 on `balanced`/`heavy` (measured on the eval suite). Use `--max-cost
 ## Download
 
 **Windows: [YAAIORCH in the Microsoft Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4).** The Store signs the
-app, so there is no SmartScreen prompt (Smart App Control lets it run too), and the Store keeps it up to date. It
-shares its settings with a setup install: if you had the setup version, uninstall it after installing from the Store so
-there is one YAAIORCH in the Start menu.
+app, so there is no SmartScreen prompt (Smart App Control lets it run too), and the Store keeps it up to date. If
+you had the setup version, the Store app picks up its settings: uninstall the setup version after installing from the
+Store so there is one YAAIORCH in the Start menu.
 
 Installers for Windows (`.exe` setup or `.msi`), macOS and Linux, and a standalone CLI bundle
 (`yaaiorch-cli-<version>.mjs`, run with `node`), are on the

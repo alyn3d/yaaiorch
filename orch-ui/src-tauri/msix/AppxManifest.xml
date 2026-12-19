@@ -2,16 +2,16 @@
 <!--
   The Microsoft Store package's manifest, a template: orch-ui/scripts/pack-msix.ps1 fills in {{VERSION}} (the app
   version plus ".0"). Identity values come from Partner Center (Product identity) and are public on the listing.
-  runFullTrust: the app starts Node.js, claude, git and the project's own commands. unvirtualizedResources with
-  write virtualization off: the app and every process it starts read and write the real AppData, as from a terminal,
-  and a Store install keeps the settings of a setup install.
+  runFullTrust: the app starts Node.js, claude, git and the project's own commands. Write virtualization stays on (the
+  Store refused unvirtualizedResources): Windows redirects only files and folders created new under AppData to the
+  package's own copy; an existing folder (a setup install's settings, gh's config) is written in place. orch keeps its
+  state in ~/.yaaiorch and Claude Code in ~/.claude, which are never virtualized.
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
-  IgnorableNamespaces="uap rescap desktop6">
+  IgnorableNamespaces="uap rescap">
 
   <Identity
     Name="AlinIon.YAAIORCH"
@@ -23,8 +23,6 @@
     <DisplayName>YAAIORCH</DisplayName>
     <PublisherDisplayName>Alin Ion</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
 
   <Dependencies>
@@ -48,6 +46,5 @@
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>

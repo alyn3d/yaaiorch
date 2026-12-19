@@ -130,9 +130,9 @@ node evals/run.ts --cases node-chunk-bug,api-post,py-roman --power economy --rep
 5. **Microsoft Store:** download the `microsoft-store-msix` artifact from the Release run (Actions → the run →
    Artifacts), then in [Partner Center](https://partner.microsoft.com/dashboard) open YAAIORCH → Start update (or the
    first submission) → Packages, upload the `.msix`, and submit. The Store signs it; certification takes a few days.
-   The restricted capabilities need this note in the submission: *YAAIORCH is a developer tool that runs the user's own
-   toolchain (Claude Code, git, npm, the project's tests); `runFullTrust` lets it start them, and
-   `unvirtualizedResources` keeps their AppData the same as in a terminal.* `orch-ui/scripts/pack-msix.ps1` builds the
+   The restricted capability needs this note in the submission: *YAAIORCH is a developer tool that runs the user's own
+   toolchain (Claude Code, git, npm, the project's tests); `runFullTrust` lets it start them.* (`unvirtualizedResources`
+   was refused in certification; the package keeps write virtualization on.) `orch-ui/scripts/pack-msix.ps1` builds the
    same package locally.
 
 ## License
