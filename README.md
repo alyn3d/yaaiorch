@@ -6,6 +6,15 @@
 tests, and only stops when they pass.</b></p>
 
 <p align="center">
+  <a href="https://apps.microsoft.com/detail/9PLGJTF4M7D4?mode=direct">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg">
+      <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download YAAIORCH from the Microsoft Store" width="200">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
   <a href="https://github.com/alyn3d/yaaiorch/releases/latest"><b>Download</b></a> ·
   <a href="https://yaaiorch.dev/">Project site</a> ·
   <a href="docs/evals/">Eval results</a> ·
@@ -81,6 +90,8 @@ $0.60–0.90 on `balanced`/`heavy` (measured on the eval suite). Use `--max-cost
 `local` tiers run some or all agents on your own computer instead, at no cost but more slowly.
 
 ## Download
+
+<a href="https://apps.microsoft.com/detail/9PLGJTF4M7D4?mode=direct"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download YAAIORCH from the Microsoft Store" width="180"></picture></a>
 
 **Windows: [YAAIORCH in the Microsoft Store](https://apps.microsoft.com/detail/9PLGJTF4M7D4).** The Store signs the
 app, so there is no SmartScreen prompt (Smart App Control lets it run too), and the Store keeps it up to date. If
