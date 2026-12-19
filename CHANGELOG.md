@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 
 ## [Unreleased]
 
+## [0.7.10] - 2026-12-19
+
 ### Added
 
 - Skills from Claude Code plugins: the architect now sees the skills of the account's enabled plugins (as `plugin:skill`, the way Claude Code names them) and can hand them to tasks. A plugin the run turns off (`--plugins off`, `--disable-plugins`) brings none. The Agents page lists them as "Skill from Plugin", with a tooltip naming the plugin to turn off in Run settings; they go on and off with their plugin, not per repo.
@@ -12,6 +14,7 @@ and the project uses [semantic versioning](https://semver.org/) (0.x: anything m
 ### Fixed
 
 - Agent M: an allowed command could be shown again as waiting and then reported as cancelled, when the run looked at it between `orch permit` writing its outcome and removing the request.
+- Microsoft Store package: it no longer asks for the restricted `unvirtualizedResources` capability, which certification refused. Write virtualization stays on; a setup install's settings are still picked up.
 - Releases: the draft keeps its tag when the workflow sets its notes (GitHub renamed it `untagged-…`, so the CLI bundle job found no release for v0.7.9).
 
 ## [0.7.9] - 2026-12-03
@@ -735,7 +738,8 @@ First public release.
   cost; the loop's advantages today are unattended safety (checks, rollback, budgets, usage-limit
   waiting). See TODO.md for the measurements.
 
-[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.9...HEAD
+[Unreleased]: https://github.com/alyn3d/yaaiorch/compare/v0.7.10...HEAD
+[0.7.10]: https://github.com/alyn3d/yaaiorch/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/alyn3d/yaaiorch/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/alyn3d/yaaiorch/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/alyn3d/yaaiorch/compare/v0.7.6...v0.7.7
