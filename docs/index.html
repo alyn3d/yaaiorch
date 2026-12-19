@@ -2489,10 +2489,10 @@
           <span class="eyebrow">Get started</span>
           <h2 id="start-title">Start with one clear goal.</h2>
           <p>
-            Install and log in to Claude Code, then install YAAIORCH from a terminal (no security prompt:
-            <code>irm https://yaaiorch.dev/install.ps1 | iex</code> on Windows,
-            <code>curl -fsSL https://yaaiorch.dev/install.sh | sh</code> on macOS and Linux), use the latest release,
-            or follow the source setup guide. Run
+            Install and log in to Claude Code, then install YAAIORCH: on Windows from the
+            <a href="https://apps.microsoft.com/detail/9PLGJTF4M7D4">Microsoft Store</a>, on macOS and Linux with
+            <code>curl -fsSL https://yaaiorch.dev/install.sh | sh</code> (no security prompt). Or use the latest
+            release, or follow the source setup guide. Run
             YAAIORCH in a clean git repo and set a budget that fits the task. The app's first-run checks fix common
             setup gaps in one click: log in, initialize Git, set up checks.
           </p>
@@ -3027,7 +3027,7 @@
 
         // The terminal install (docs/install.ps1, docs/install.sh), shown whatever the GitHub API answers.
         const INSTALL = {
-          windows: ["Or skip the SmartScreen warning: install from PowerShell", "irm https://yaaiorch.dev/install.ps1 | iex"],
+          windows: ["Or install from PowerShell", "irm https://yaaiorch.dev/install.ps1 | iex"],
           macos: ["Or skip the Gatekeeper warning: install from Terminal", "curl -fsSL https://yaaiorch.dev/install.sh | sh"],
           linux: ["Or install from a terminal", "curl -fsSL https://yaaiorch.dev/install.sh | sh"],
         };
@@ -3092,6 +3092,20 @@
           return release;
         };
 
+        // The button: Windows gets the Microsoft Store (signed by the Store, no SmartScreen prompt, updated by the Store),
+        // set before the GitHub API answers and kept if it never does. Other systems get their download below.
+        const STORE = "https://apps.microsoft.com/detail/9PLGJTF4M7D4";
+        const showButton = (href, label, arrow) => {
+          el("download").href = href;
+          el("download-label").textContent = label;
+          const icon = el("download-os");
+          icon.innerHTML = OS_ICONS[os];
+          // An <svg> has no `hidden` property (only HTML elements do): drop the attribute itself.
+          icon.removeAttribute("hidden");
+          el("download-icon").textContent = arrow;
+        };
+        if (os === "windows") showButton(STORE, "Get it from Microsoft Store", "↗");
+
         latest()
           .then(({ tag, assets }) => {
             const files = KINDS[os].map((re) => assets.find((a) => re.test(a.name))).filter(Boolean);
@@ -3102,17 +3116,18 @@
               meta.append(link(RELEASES, "See all downloads"));
               return;
             }
-            const [main, ...others] = files;
-            el("download").href = main.url;
-            el("download-label").textContent = `Download for ${NAMES[os]}`;
-            const icon = el("download-os");
-            icon.innerHTML = OS_ICONS[os];
-            // An <svg> has no `hidden` property (only HTML elements do): drop the attribute itself.
-            icon.removeAttribute("hidden");
-            el("download-icon").textContent = "↓";
             const version = document.createElement("strong");
             version.className = "release-tag";
             version.textContent = tag;
+            if (os === "windows") {
+              // The Store stays the button; the installers are the other ways in.
+              meta.replaceChildren(version);
+              for (const f of files) meta.append(link(f.url, ext(f.name)));
+              meta.append(link(RELEASES, "All downloads"));
+              return;
+            }
+            const [main, ...others] = files;
+            showButton(main.url, `Download for ${NAMES[os]}`, "↓");
             const fileType = document.createElement("span");
             fileType.className = "release-detail";
             fileType.textContent = ext(main.name);
@@ -3135,7 +3150,9 @@
         const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
         if (!a || !window.goatcounter || typeof window.goatcounter.count !== "function") return;
         const href = a.href;
-        const event = /\/releases\/download\//.test(href)
+        const event = /^https:\/\/apps\.microsoft\.com\//.test(href)
+          ? "store/windows"
+          : /\/releases\/download\//.test(href)
           ? `download/${decodeURIComponent(href.split("/").pop())}`
           : /\/releases(\/latest)?\/?$/.test(href)
             ? "releases-page"
